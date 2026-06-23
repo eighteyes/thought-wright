@@ -27,7 +27,16 @@ open http://localhost:3356
 ```
 node --check /Users/god/projects/ai-jank/thought-wright/.claude/worktrees/graph-doc-layer/src/core/verbs.mjs
 ```
-Inline script parses · `compileMarkdown` depth/body/pending-exclude · `title` schema N→N (mock + REAL model: 3 chunks → 3 aligned titles) · chunking 4-block split · `[^id]` ref parse — all PASS. Browser interaction below is the part automation could not drive.
+Inline script parses · `compileMarkdown` depth/body/pending-exclude · `title` schema N→N (mock + REAL model: 3 chunks → 3 aligned titles) · chunking 4-block split · `[^id]` ref parse — all PASS.
+
+**Interactive verification (real keystrokes via playwright-core + Chrome) — 12/12 PASS, 0 JS errors:**
+```
+cd /Users/god/projects/ai-jank/thought-wright/.claude/worktrees/graph-doc-layer/src && WK_MOCK=1 PORT=3356 node server.mjs &
+```
+```
+node /Users/god/projects/ai-jank/thought-wright/.claude/worktrees/graph-doc-layer/.ai/tmp/verify-graph-layer.cjs
+```
+Drives F1 switcher (open/create/switch-back, kind-aware DOC), `I` compile (markdown + zero model bytes + pane switch), Shift-Cmd-Enter print-outline (5 nodes + MOCK titles), Cmd-Enter harvest (6→7), `r` ref-pointer insert, Alt-Enter jump-to-node. The checklist below is a human confirmation of the same paths (uses the REAL model for titling).
 
 ### S1 — Multi-workspace + F1 kind-aware switcher
 - [ ] Outline pane, press **F1** → operator buffer shows an `OUTLINE` switcher with the `attention-paradox` chip.
