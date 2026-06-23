@@ -1040,9 +1040,9 @@ function renderOp() {
     const list = wsList(wsKind);
     const q = wsBuf.trim().toLowerCase();
     const matches = list.filter(w => !q || w.name.toLowerCase().includes(q));
-    const isNew = q && !list.some(w => w.name.toLowerCase() === q);
+    const isNew = q && matches.length === 0;          // only offer "create" when nothing matches
     const chips = matches.length
-      ? matches.map((w, i) => `<span class="tag t-tag${i === 0 && !isNew ? ' active' : ''}">${escHtml(w.name)}</span>`).join(' ')
+      ? matches.map((w, i) => `<span class="tag t-tag${i === 0 ? ' active' : ''}">${escHtml(w.name)}</span>`).join(' ')
       : '<span class="op-idle">no match</span>';
     const pill = wsKind === 'doc' ? 'DOC' : 'OUTLINE';
     const newHint = isNew ? `<span class="tag t-tag active">+ ${escHtml(wsBuf.trim())}</span> ` : '';
@@ -2115,30 +2115,26 @@ function switchDoc(id) {
   renderPanes();
 }
 
-// Enter in the switcher: exact-name match opens; a new name creates+opens; else opens the top filtered match.
+// Enter in the switcher: open the top filtered match if any (exact wins); a name matching NOTHING creates a new one.
 function commitSwitcher() {
   const list = wsList(wsKind);
   const q = wsBuf.trim();
   wsPick = false; wsBuf = '';
-  if (!q && !list.length) return;
-  const existing = list.find(w => w.name.toLowerCase() === q.toLowerCase());
-  if (q && !existing) {
-    if (wsKind === 'doc') {
-      const cur = documents.find(x => x.id === activeDoc);
-      if (cur && docEditor) cur.content = docEditor.getValue();
-      const nd = { id: 'wk-doc-' + Math.random().toString(36).slice(2, 6), name: q, content: '' };
-      documents.push(nd); switchDoc(nd.id);
-    } else {
-      const no = { id: 'wk-out-' + Math.random().toString(36).slice(2, 6), name: q, nodes: [] };
-      outlines.push(no); switchOutline(no.id);
-    }
-    flash(`created ${wsKind}: ${q}`);
-    return;
-  }
   const matches = list.filter(w => !q || w.name.toLowerCase().includes(q.toLowerCase()));
-  const target = existing || matches[0] || list[0];
-  if (!target) return;
-  if (wsKind === 'doc') switchDoc(target.id); else switchOutline(target.id);
+  const exact = list.find(w => w.name.toLowerCase() === q.toLowerCase());
+  const target = exact || (matches.length ? matches[0] : null);
+  if (target) { if (wsKind === 'doc') switchDoc(target.id); else switchOutline(target.id); return; }
+  if (!q) return;                                  // empty + no match → nothing to do
+  if (wsKind === 'doc') {
+    const cur = documents.find(x => x.id === activeDoc);
+    if (cur && docEditor) cur.content = docEditor.getValue();
+    const nd = { id: 'wk-doc-' + Math.random().toString(36).slice(2, 6), name: q, content: '' };
+    documents.push(nd); switchDoc(nd.id);
+  } else {
+    const no = { id: 'wk-out-' + Math.random().toString(36).slice(2, 6), name: q, nodes: [] };
+    outlines.push(no); switchOutline(no.id);
+  }
+  flash(`created ${wsKind}: ${q}`);
 }
 
 // ── compile / `I` (S2): pure DFS projection of a subtree → markdown (zero model bytes) ──
