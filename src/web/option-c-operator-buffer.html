@@ -384,7 +384,7 @@ body {
   border-top: 1px solid transparent;
 }
 .aug-expand.open  { max-height: 260px; border-top-color: #1a2a50; }
-.help-expand.open { max-height: 280px; border-top-color: #1e2830; }
+.help-expand.open { max-height: 500px; border-top-color: #1e2830; overflow-y: auto; }
 
 /* help panel */
 .help-grid {
@@ -393,6 +393,10 @@ body {
   gap: 0;
   padding: 8px 14px 10px;
 }
+/* mirror the BENCH/DOC help columns to the pane layout when panes are swapped (w); VERBS (3rd) stays last */
+.help-grid.swapped > div:nth-child(1) { order: 2; }
+.help-grid.swapped > div:nth-child(2) { order: 1; }
+.help-grid.swapped > div:nth-child(3) { order: 3; }
 .help-col-head {
   font-size: 9px;
   color: #283848;
@@ -1300,6 +1304,7 @@ function renderPanes() {
 // settings: reflect panesSwapped onto the layout (the .swapped class flips .split to row-reverse)
 function applyPanesSwap() {
   document.querySelector('.split').classList.toggle('swapped', panesSwapped);
+  document.querySelector('.help-grid')?.classList.toggle('swapped', panesSwapped);
 }
 
 // ── flash ──
