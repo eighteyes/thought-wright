@@ -1868,6 +1868,12 @@ document.addEventListener('keydown', e => {
     }
   }
 
+  // compile: project the focused subtree into a NEW document (whole-subtree sibling of `i`) — `I`
+  else if (e.key === 'I') {
+    e.preventDefault();
+    if (activePan === 'bench') compileToDoc();
+  }
+
   // nest: become child of node above in DFS
   else if (e.key === '>') {
     e.preventDefault();
@@ -2124,6 +2130,35 @@ function commitSwitcher() {
   const target = existing || matches[0] || list[0];
   if (!target) return;
   if (wsKind === 'doc') switchDoc(target.id); else switchOutline(target.id);
+}
+
+// ── compile / `I` (S2): pure DFS projection of a subtree → markdown (zero model bytes) ──
+function compileMarkdown(rootId) {
+  const out = [];
+  (function walk(id, depth) {
+    const n = NODES.find(x => x.id === id); if (!n) return;
+    const h = '#'.repeat(Math.min(depth + 1, 6));
+    out.push(`${h} ${n.label || n.id}`);
+    if (n.body && n.body.trim()) { out.push('', n.body.trim()); }
+    out.push('');
+    NODES.filter(c => c.parent === id && c.status !== 'pending').forEach(c => walk(c.id, depth + 1));
+  })(rootId, 0);
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+
+// `I` compiles the focused subtree into a NEW document workspace (whole-subtree sibling of `i`'s one-node insert)
+function compileToDoc() {
+  const vis = visibleNodes();
+  const focused = vis[focusIdx]?.node;
+  const rootId = focused ? focused.id : NODES.find(n => !n.parent)?.id;
+  if (!rootId) { flash('nothing to compile', 'doc'); return; }
+  const md = compileMarkdown(rootId);
+  const root = NODES.find(n => n.id === rootId);
+  const name = (root?.label || 'compiled').slice(0, 32);
+  const nd = { id: 'wk-doc-' + Math.random().toString(36).slice(2, 6), name, content: md, from: rootId };
+  documents.push(nd);
+  switchDoc(nd.id);   // saves current editor → active doc, then loads the compiled projection
+  flash(`compiled → ${name}`, 'doc');
 }
 
 // ── harvest: bring a doc chunk back to the bench ──
