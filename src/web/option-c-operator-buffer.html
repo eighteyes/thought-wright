@@ -2073,6 +2073,8 @@ docEditor = CodeMirror(document.getElementById('docEditor'), {
     Esc: returnToBench,
     'Cmd-Enter': harvestChunk,
     'Ctrl-Enter': harvestChunk,
+    'Shift-Cmd-Enter': printOutline,
+    'Shift-Ctrl-Enter': printOutline,
     F1: () => openSwitcher('doc'),
   },
 });
@@ -2159,6 +2161,41 @@ function compileToDoc() {
   documents.push(nd);
   switchDoc(nd.id);   // saves current editor → active doc, then loads the compiled projection
   flash(`compiled → ${name}`, 'doc');
+}
+
+// ── print-outline / doc → new outline (S3) — copy doc, chunk into node bodies, model-mint titles as offers ──
+// Inverse of compile. A one-shot spawn (not a live binding). Nodes land EPHEMERAL (proposals, #1); the human strikes
+// to commit. The model titles arrive asynchronously so the user is never locked waiting for the LLM.
+async function printOutline() {
+  if (!docEditor) return;
+  const content = docEditor.getValue();
+  const blocks = content.split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
+  if (!blocks.length) { flash('empty document — nothing to print', 'doc'); return; }
+  const srcName = documents.find(x => x.id === activeDoc)?.name || 'document';
+  const rootId = 'wk-pr-' + Math.random().toString(36).slice(2, 6);
+  const root = { id: rootId, label: srcName, kind: 'root', status: 'committed', parent: null, body: '', fromDoc: activeDoc };
+  const kids = blocks.map((b, i) => {
+    const firstLine = b.split('\n')[0].replace(/^#+\s*/, '').trim();
+    return { id: `wk-pn-${i}-` + Math.random().toString(36).slice(2, 6),
+             label: (firstLine || b).slice(0, 48), kind: 'note', status: 'ephemeral',
+             parent: rootId, body: b, fromDoc: activeDoc };
+  });
+  const no = { id: 'wk-out-' + Math.random().toString(36).slice(2, 6), name: srcName, nodes: [root, ...kids], fromDoc: activeDoc };
+  outlines.push(no);
+  switchOutline(no.id);                                   // instant — user navigates while titles generate
+  docEditor.getInputField().blur(); document.body.focus();
+  flash(`printed outline ← ${srcName} (${kids.length} nodes) · titling…`);
+  try {
+    const res = await fetch('/structure', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ verb: 'title', inputs: blocks }) });
+    const data = await res.json();
+    const titles = Array.isArray(data.results) ? data.results : [];
+    kids.forEach((k, i) => { if (titles[i]) k.label = String(titles[i]).trim(); });
+    if (activeOutline === no.id) { renderBench(); renderDetail(); }
+    flash(`titled ${Math.min(titles.length, kids.length)}/${kids.length} — strike to commit`);
+  } catch (e) {
+    flash('titling failed — placeholders kept (strike to commit)');
+  }
 }
 
 // ── harvest: bring a doc chunk back to the bench ──
