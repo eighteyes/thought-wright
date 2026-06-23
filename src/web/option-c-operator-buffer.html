@@ -640,7 +640,7 @@ body {
 <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.17/mode/markdown/markdown.js"></script>
 <script>
 // ── data ──
-const NODES = [
+let NODES = [
   { id: 'attention-paradox-root', label: 'The Attention Paradox — root thesis',                kind: 'root', status: 'committed', parent: null,
     body: 'The tools we build to extend thought carry a hidden cost: they demand the same attention they promise to free. This is not an accident of poor design — it is structural.' },
   { id: 'attention-cost-5f2a',    label: 'Tools demanding what they promised to free',          kind: 'note', status: 'committed', parent: 'attention-paradox-root', inDoc: true,
@@ -652,6 +652,15 @@ const NODES = [
   { id: 'eph-a3f1',               label: 'Framing: Tool complexity as cognitive tax',           kind: 'fork', status: 'ephemeral', parent: 'attention-cost-5f2a' },
   { id: 'eph-d4e7',               label: 'Framing: Attention as the actual currency of thought',kind: 'fork', status: 'ephemeral', parent: 'attention-cost-5f2a' },
 ];
+
+// ── workspaces (session-RAM; S1: many outlines & documents, F1 switcher) ──
+// NODES is the live array of the active outline; switching rebinds it. Doc content lives in the
+// CodeMirror editor and is saved back onto the active document object on switch-away.
+let outlines  = [{ id: 'wk-out-1', name: 'attention-paradox', nodes: NODES }];
+let documents = [{ id: 'wk-doc-1', name: 'attention-paradox', content: null }];
+let activeOutline = 'wk-out-1';
+let activeDoc     = 'wk-doc-1';
+let wsPick = false, wsKind = 'outline', wsBuf = '';
 
 let focusIdx  = 0;
 let marks     = new Set();
@@ -1024,6 +1033,20 @@ function renderOp() {
       ? matches.map((t, i) => `<span class="tag t-tag${i === 0 ? ' active' : ''}">#${escHtml(t)} ${tagCount(t)}</span>`).join(' ')
       : '<span class="op-idle">no match</span>';
     tokensEl.innerHTML = `<span class="mode-pill mode-aug">TAG</span> <span class="tok-verb">#</span>${escHtml(tagBuf)}<span class="tok-cursor"></span> ${chips}${hint('↵ collect · Esc cancel')}`;
+    return;
+  }
+
+  if (wsPick) {
+    const list = wsList(wsKind);
+    const q = wsBuf.trim().toLowerCase();
+    const matches = list.filter(w => !q || w.name.toLowerCase().includes(q));
+    const isNew = q && !list.some(w => w.name.toLowerCase() === q);
+    const chips = matches.length
+      ? matches.map((w, i) => `<span class="tag t-tag${i === 0 && !isNew ? ' active' : ''}">${escHtml(w.name)}</span>`).join(' ')
+      : '<span class="op-idle">no match</span>';
+    const pill = wsKind === 'doc' ? 'DOC' : 'OUTLINE';
+    const newHint = isNew ? `<span class="tag t-tag active">+ ${escHtml(wsBuf.trim())}</span> ` : '';
+    tokensEl.innerHTML = `<span class="mode-pill mode-aug">${pill}</span> ${escHtml(wsBuf)}<span class="tok-cursor"></span> ${newHint}${chips}${hint('↵ open/create · Esc cancel')}`;
     return;
   }
 
@@ -1539,6 +1562,21 @@ document.addEventListener('keydown', e => {
 
   const vis = visibleNodes();
 
+  // ── F1 workspace switcher (S1) — kind-aware: outline view switches outlines, doc view switches docs ──
+  if (wsPick) {
+    e.preventDefault();
+    if (e.key === 'Escape')    { wsPick = false; wsBuf = ''; renderOp(); return; }
+    if (e.key === 'Enter')     { commitSwitcher(); renderOp(); return; }
+    if (e.key === 'Backspace') { wsBuf = wsBuf.slice(0, -1); renderOp(); return; }
+    if (e.key.length === 1)    { wsBuf += e.key; renderOp(); return; }
+    return;
+  }
+  if (e.key === 'F1') {
+    e.preventDefault();
+    openSwitcher(activePan === 'doc' ? 'doc' : 'outline');
+    return;
+  }
+
   // help toggle
   if (e.key === '?' && !augMode) {
     e.preventDefault();
@@ -2029,8 +2067,64 @@ docEditor = CodeMirror(document.getElementById('docEditor'), {
     Esc: returnToBench,
     'Cmd-Enter': harvestChunk,
     'Ctrl-Enter': harvestChunk,
+    F1: () => openSwitcher('doc'),
   },
 });
+
+// ── workspace switcher functions (S1) ──
+function wsList(kind) { return kind === 'doc' ? documents : outlines; }
+
+function openSwitcher(kind) {
+  wsKind = kind; wsPick = true; wsBuf = '';
+  if (docEditor) { docEditor.getInputField().blur(); document.body.focus(); }
+  renderOp();
+}
+
+function switchOutline(id) {
+  const o = outlines.find(x => x.id === id); if (!o) return;
+  activeOutline = id; NODES = o.nodes;
+  focusIdx = 0; marks.clear(); collapsed.clear(); hoistRoot = null; tagFilter = null;
+  activePan = 'bench';
+  flash(`outline: ${o.name}`);
+  renderBench(); renderDetail(); renderPanes(); renderOp();
+}
+
+function switchDoc(id) {
+  const d = documents.find(x => x.id === id); if (!d) return;
+  const cur = documents.find(x => x.id === activeDoc);
+  if (cur && docEditor) cur.content = docEditor.getValue();   // save current editor → active doc
+  activeDoc = id;
+  if (docEditor) docEditor.setValue(d.content || '');
+  activePan = 'doc';
+  flash(`doc: ${d.name}`, 'doc');
+  renderPanes();
+}
+
+// Enter in the switcher: exact-name match opens; a new name creates+opens; else opens the top filtered match.
+function commitSwitcher() {
+  const list = wsList(wsKind);
+  const q = wsBuf.trim();
+  wsPick = false; wsBuf = '';
+  if (!q && !list.length) return;
+  const existing = list.find(w => w.name.toLowerCase() === q.toLowerCase());
+  if (q && !existing) {
+    if (wsKind === 'doc') {
+      const cur = documents.find(x => x.id === activeDoc);
+      if (cur && docEditor) cur.content = docEditor.getValue();
+      const nd = { id: 'wk-doc-' + Math.random().toString(36).slice(2, 6), name: q, content: '' };
+      documents.push(nd); switchDoc(nd.id);
+    } else {
+      const no = { id: 'wk-out-' + Math.random().toString(36).slice(2, 6), name: q, nodes: [] };
+      outlines.push(no); switchOutline(no.id);
+    }
+    flash(`created ${wsKind}: ${q}`);
+    return;
+  }
+  const matches = list.filter(w => !q || w.name.toLowerCase().includes(q.toLowerCase()));
+  const target = existing || matches[0] || list[0];
+  if (!target) return;
+  if (wsKind === 'doc') switchDoc(target.id); else switchOutline(target.id);
+}
 
 // ── harvest: bring a doc chunk back to the bench ──
 // first-sentence → id-safe slug + short hash
