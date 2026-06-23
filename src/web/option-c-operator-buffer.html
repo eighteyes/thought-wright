@@ -595,14 +595,20 @@ body {
         <div class="help-row"><span class="help-key">P</span><span class="help-desc">demote ● to ◇ (then x to remove)</span></div>
         <div class="help-row"><span class="help-key">o</span><span class="help-desc">explode list/sections → ◇ handles</span></div>
         <div class="help-row"><span class="help-key">x</span><span class="help-desc">discard ◇ ephemeral</span></div>
+        <div class="help-row"><span class="help-key">I</span><span class="help-desc">compile subtree → new document</span></div>
+        <div class="help-row"><span class="help-key">r</span><span class="help-desc">insert reference pointer → doc</span></div>
+        <div class="help-row"><span class="help-key">F1</span><span class="help-desc">switch / create outline</span></div>
         <div class="help-row"><span class="help-key">z</span><span class="help-desc">undo</span></div>
         <div class="help-row"><span class="help-key">Z</span><span class="help-desc">redo</span></div>
         <div class="help-row"><span class="help-key">Space</span><span class="help-desc">toggle AUGMENT</span></div>
       </div>
       <div>
         <div class="help-col-head">DOC</div>
-        <div class="help-row"><span class="help-key">i</span><span class="help-desc">insert node into doc</span></div>
+        <div class="help-row"><span class="help-key">i</span><span class="help-desc">insert one node into doc</span></div>
         <div class="help-row"><span class="help-key">⌘↵</span><span class="help-desc">harvest chunk → bench</span></div>
+        <div class="help-row"><span class="help-key">⇧⌘↵</span><span class="help-desc">print-outline: doc → new outline</span></div>
+        <div class="help-row"><span class="help-key">⌥↵</span><span class="help-desc">jump to referenced node</span></div>
+        <div class="help-row"><span class="help-key">F1</span><span class="help-desc">switch / create document</span></div>
         <div class="help-row"><span class="help-key">← →</span><span class="help-desc">switch bench / doc</span></div>
         <div class="help-row"><span class="help-key">Tab</span><span class="help-desc">toggle pane</span></div>
         <div style="margin-top:8px" class="help-col-head">NAV</div>
@@ -640,7 +646,7 @@ body {
 <script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.17/mode/markdown/markdown.js"></script>
 <script>
 // ── data ──
-const NODES = [
+let NODES = [
   { id: 'attention-paradox-root', label: 'The Attention Paradox — root thesis',                kind: 'root', status: 'committed', parent: null,
     body: 'The tools we build to extend thought carry a hidden cost: they demand the same attention they promise to free. This is not an accident of poor design — it is structural.' },
   { id: 'attention-cost-5f2a',    label: 'Tools demanding what they promised to free',          kind: 'note', status: 'committed', parent: 'attention-paradox-root', inDoc: true,
@@ -652,6 +658,15 @@ const NODES = [
   { id: 'eph-a3f1',               label: 'Framing: Tool complexity as cognitive tax',           kind: 'fork', status: 'ephemeral', parent: 'attention-cost-5f2a' },
   { id: 'eph-d4e7',               label: 'Framing: Attention as the actual currency of thought',kind: 'fork', status: 'ephemeral', parent: 'attention-cost-5f2a' },
 ];
+
+// ── workspaces (session-RAM; S1: many outlines & documents, F1 switcher) ──
+// NODES is the live array of the active outline; switching rebinds it. Doc content lives in the
+// CodeMirror editor and is saved back onto the active document object on switch-away.
+let outlines  = [{ id: 'wk-out-1', name: 'attention-paradox', nodes: NODES }];
+let documents = [{ id: 'wk-doc-1', name: 'attention-paradox', content: null }];
+let activeOutline = 'wk-out-1';
+let activeDoc     = 'wk-doc-1';
+let wsPick = false, wsKind = 'outline', wsBuf = '';
 
 let focusIdx  = 0;
 let marks     = new Set();
@@ -1024,6 +1039,20 @@ function renderOp() {
       ? matches.map((t, i) => `<span class="tag t-tag${i === 0 ? ' active' : ''}">#${escHtml(t)} ${tagCount(t)}</span>`).join(' ')
       : '<span class="op-idle">no match</span>';
     tokensEl.innerHTML = `<span class="mode-pill mode-aug">TAG</span> <span class="tok-verb">#</span>${escHtml(tagBuf)}<span class="tok-cursor"></span> ${chips}${hint('↵ collect · Esc cancel')}`;
+    return;
+  }
+
+  if (wsPick) {
+    const list = wsList(wsKind);
+    const q = wsBuf.trim().toLowerCase();
+    const matches = list.filter(w => !q || w.name.toLowerCase().includes(q));
+    const isNew = q && matches.length === 0;          // only offer "create" when nothing matches
+    const chips = matches.length
+      ? matches.map((w, i) => `<span class="tag t-tag${i === 0 ? ' active' : ''}">${escHtml(w.name)}</span>`).join(' ')
+      : '<span class="op-idle">no match</span>';
+    const pill = wsKind === 'doc' ? 'DOC' : 'OUTLINE';
+    const newHint = isNew ? `<span class="tag t-tag active">+ ${escHtml(wsBuf.trim())}</span> ` : '';
+    tokensEl.innerHTML = `<span class="mode-pill mode-aug">${pill}</span> ${escHtml(wsBuf)}<span class="tok-cursor"></span> ${newHint}${chips}${hint('↵ open/create · Esc cancel')}`;
     return;
   }
 
@@ -1539,6 +1568,21 @@ document.addEventListener('keydown', e => {
 
   const vis = visibleNodes();
 
+  // ── F1 workspace switcher (S1) — kind-aware: outline view switches outlines, doc view switches docs ──
+  if (wsPick) {
+    e.preventDefault();
+    if (e.key === 'Escape')    { wsPick = false; wsBuf = ''; renderOp(); return; }
+    if (e.key === 'Enter')     { commitSwitcher(); renderOp(); return; }
+    if (e.key === 'Backspace') { wsBuf = wsBuf.slice(0, -1); renderOp(); return; }
+    if (e.key.length === 1)    { wsBuf += e.key; renderOp(); return; }
+    return;
+  }
+  if (e.key === 'F1') {
+    e.preventDefault();
+    openSwitcher(activePan === 'doc' ? 'doc' : 'outline');
+    return;
+  }
+
   // help toggle
   if (e.key === '?' && !augMode) {
     e.preventDefault();
@@ -1830,6 +1874,18 @@ document.addEventListener('keydown', e => {
     }
   }
 
+  // compile: project the focused subtree into a NEW document (whole-subtree sibling of `i`) — `I`
+  else if (e.key === 'I') {
+    e.preventDefault();
+    if (activePan === 'bench') compileToDoc();
+  }
+
+  // reference: insert a pointer to the focused node into the doc — `r` (a guidepost, not inlined content)
+  else if (e.key === 'r' && activePan === 'bench') {
+    e.preventDefault();
+    insertReference();
+  }
+
   // nest: become child of node above in DFS
   else if (e.key === '>') {
     e.preventDefault();
@@ -2029,8 +2085,157 @@ docEditor = CodeMirror(document.getElementById('docEditor'), {
     Esc: returnToBench,
     'Cmd-Enter': harvestChunk,
     'Ctrl-Enter': harvestChunk,
+    'Shift-Cmd-Enter': printOutline,
+    'Shift-Ctrl-Enter': printOutline,
+    'Alt-Enter': jumpToRefAtCursor,
+    F1: () => openSwitcher('doc'),
   },
 });
+
+// ── workspace switcher functions (S1) ──
+function wsList(kind) { return kind === 'doc' ? documents : outlines; }
+
+function openSwitcher(kind) {
+  wsKind = kind; wsPick = true; wsBuf = '';
+  if (docEditor) { docEditor.getInputField().blur(); document.body.focus(); }
+  renderOp();
+}
+
+function switchOutline(id) {
+  const o = outlines.find(x => x.id === id); if (!o) return;
+  activeOutline = id; NODES = o.nodes;
+  focusIdx = 0; marks.clear(); collapsed.clear(); hoistRoot = null; tagFilter = null;
+  activePan = 'bench';
+  flash(`outline: ${o.name}`);
+  renderBench(); renderDetail(); renderPanes(); renderOp();
+}
+
+function switchDoc(id) {
+  const d = documents.find(x => x.id === id); if (!d) return;
+  const cur = documents.find(x => x.id === activeDoc);
+  if (cur && docEditor) cur.content = docEditor.getValue();   // save current editor → active doc
+  activeDoc = id;
+  if (docEditor) docEditor.setValue(d.content || '');
+  activePan = 'doc';
+  flash(`doc: ${d.name}`, 'doc');
+  renderPanes();
+}
+
+// Enter in the switcher: open the top filtered match if any (exact wins); a name matching NOTHING creates a new one.
+function commitSwitcher() {
+  const list = wsList(wsKind);
+  const q = wsBuf.trim();
+  wsPick = false; wsBuf = '';
+  const matches = list.filter(w => !q || w.name.toLowerCase().includes(q.toLowerCase()));
+  const exact = list.find(w => w.name.toLowerCase() === q.toLowerCase());
+  const target = exact || (matches.length ? matches[0] : null);
+  if (target) { if (wsKind === 'doc') switchDoc(target.id); else switchOutline(target.id); return; }
+  if (!q) return;                                  // empty + no match → nothing to do
+  if (wsKind === 'doc') {
+    const cur = documents.find(x => x.id === activeDoc);
+    if (cur && docEditor) cur.content = docEditor.getValue();
+    const nd = { id: 'wk-doc-' + Math.random().toString(36).slice(2, 6), name: q, content: '' };
+    documents.push(nd); switchDoc(nd.id);
+  } else {
+    const no = { id: 'wk-out-' + Math.random().toString(36).slice(2, 6), name: q, nodes: [] };
+    outlines.push(no); switchOutline(no.id);
+  }
+  flash(`created ${wsKind}: ${q}`);
+}
+
+// ── compile / `I` (S2): pure DFS projection of a subtree → markdown (zero model bytes) ──
+function compileMarkdown(rootId) {
+  const out = [];
+  (function walk(id, depth) {
+    const n = NODES.find(x => x.id === id); if (!n) return;
+    const h = '#'.repeat(Math.min(depth + 1, 6));
+    out.push(`${h} ${n.label || n.id}`);
+    if (n.body && n.body.trim()) { out.push('', n.body.trim()); }
+    out.push('');
+    NODES.filter(c => c.parent === id && c.status !== 'pending').forEach(c => walk(c.id, depth + 1));
+  })(rootId, 0);
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+
+// `I` compiles the focused subtree into a NEW document workspace (whole-subtree sibling of `i`'s one-node insert)
+function compileToDoc() {
+  const vis = visibleNodes();
+  const focused = vis[focusIdx]?.node;
+  const rootId = focused ? focused.id : NODES.find(n => !n.parent)?.id;
+  if (!rootId) { flash('nothing to compile', 'doc'); return; }
+  const md = compileMarkdown(rootId);
+  const root = NODES.find(n => n.id === rootId);
+  const name = (root?.label || 'compiled').slice(0, 32);
+  const nd = { id: 'wk-doc-' + Math.random().toString(36).slice(2, 6), name, content: md, from: rootId };
+  documents.push(nd);
+  switchDoc(nd.id);   // saves current editor → active doc, then loads the compiled projection
+  flash(`compiled → ${name}`, 'doc');
+}
+
+// ── print-outline / doc → new outline (S3) — copy doc, chunk into node bodies, model-mint titles as offers ──
+// Inverse of compile. A one-shot spawn (not a live binding). Nodes land EPHEMERAL (proposals, #1); the human strikes
+// to commit. The model titles arrive asynchronously so the user is never locked waiting for the LLM.
+async function printOutline() {
+  if (!docEditor) return;
+  const content = docEditor.getValue();
+  const blocks = content.split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
+  if (!blocks.length) { flash('empty document — nothing to print', 'doc'); return; }
+  const srcName = documents.find(x => x.id === activeDoc)?.name || 'document';
+  const rootId = 'wk-pr-' + Math.random().toString(36).slice(2, 6);
+  const root = { id: rootId, label: srcName, kind: 'root', status: 'committed', parent: null, body: '', fromDoc: activeDoc };
+  const kids = blocks.map((b, i) => {
+    const firstLine = b.split('\n')[0].replace(/^#+\s*/, '').trim();
+    return { id: `wk-pn-${i}-` + Math.random().toString(36).slice(2, 6),
+             label: (firstLine || b).slice(0, 48), kind: 'note', status: 'ephemeral',
+             parent: rootId, body: b, fromDoc: activeDoc };
+  });
+  const no = { id: 'wk-out-' + Math.random().toString(36).slice(2, 6), name: srcName, nodes: [root, ...kids], fromDoc: activeDoc };
+  outlines.push(no);
+  switchOutline(no.id);                                   // instant — user navigates while titles generate
+  docEditor.getInputField().blur(); document.body.focus();
+  flash(`printed outline ← ${srcName} (${kids.length} nodes) · titling…`);
+  try {
+    const res = await fetch('/structure', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ verb: 'title', inputs: blocks }) });
+    const data = await res.json();
+    const titles = Array.isArray(data.results) ? data.results : [];
+    kids.forEach((k, i) => { if (titles[i]) k.label = String(titles[i]).trim(); });
+    if (activeOutline === no.id) { renderBench(); renderDetail(); }
+    flash(`titled ${Math.min(titles.length, kids.length)}/${kids.length} — strike to commit`);
+  } catch (e) {
+    flash('titling failed — placeholders kept (strike to commit)');
+  }
+}
+
+// ── reference / `r` (S5): insert a POINTER to the focused node into the doc (not its content — contrast `i`) ──
+function insertReference() {
+  const vis = visibleNodes();
+  const n = vis[focusIdx]?.node;
+  if (!n) { flash('nothing focused'); return; }
+  if (!docEditor) { flash('editor not ready', 'doc'); return; }
+  docEditor.replaceRange(`[^${n.id}] `, docEditor.getCursor());   // a guidepost marker, not inlined body
+  if (!Array.isArray(n.refs)) n.refs = [];
+  if (!n.refs.includes(activeDoc)) n.refs.push(activeDoc);        // node records it is referenced (back-link)
+  flash(`ref → ${n.label.slice(0, 24)}`, 'doc');
+}
+
+// follow a reference: from the doc, jump to the [^id] node on the cursor's line, focusing it in the outline
+function jumpToRefAtCursor() {
+  const cm = docEditor; if (!cm) return;
+  const line = cm.getLine(cm.getCursor().line) || '';
+  const ids = [...line.matchAll(/\[\^([a-z0-9-]+)\]/gi)].map(m => m[1]);
+  for (const id of ids) {
+    const idx = visibleNodes().findIndex(v => v.node.id === id);
+    if (idx >= 0) {
+      focusIdx = idx; activePan = 'bench';
+      cm.getInputField().blur(); document.body.focus();
+      renderBench(); renderPanes();
+      flash(`→ ${id.slice(0, 24)}`);
+      return;
+    }
+  }
+  flash(ids.length ? 'ref target not in this outline' : 'no reference on this line', 'doc');
+}
 
 // ── harvest: bring a doc chunk back to the bench ──
 // first-sentence → id-safe slug + short hash

@@ -101,6 +101,7 @@ Asserted, not yet earned by a decision.
 
 ## Changelog *(optional)*
 
+- 2026-06-23 — **Graph↔document layer BUILT** (branch `graph-doc-layer`, S1–S5). `document/outline-as-managed-workspaces` (F1 kind-aware switcher) + `print-outline` (doc→outline, model-titled, ephemeral offers) + `projection-motions` (compile=`I` outline→doc; harvest chunk→node; reference=`r` pointer + Alt-Enter follow) now exist in the web front-end and the `title` schema in the one-door. **Still packet, not planted** — built once; promotion needs recurrence (reached-for in a 2nd session) per the harvest rule. Headless-verified (logic + real model path); browser interaction pending human review (HUMAN_REVIEW.md).
 - 2026-06-05 — Register opened. Architect named the primitives **Seeds** and mapped the methodology to a garden bed. Planted node / commitment / corpus↔metadata. Verbs placed in the seed packet to accrete by use. Harvest rule set.
 - 2026-06-05 — Light = the user–model pair; parti relocated outside the bed as telos. Coherence check passed (the half-lit sleep-sweep re-derives inviolate #1).
 - 2026-06-05 — **selection** promoted; drill-down / step-up / lens added to the packet; interface stance decided (outline, vim-inspired).

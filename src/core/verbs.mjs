@@ -41,6 +41,7 @@ export const VERBS = [
   { name: "examples",  mnemonic: "eg",              arity: "unary", proven: false, desc: "ground this abstract idea in 2-3 concrete, specific examples" },
   // render-side — operates on a compiled subtree: smooths ONLY the seams between the user's own fragments, never rewrites them
   { name: "stitch",    mnemonic: "stc",             arity: "nary",  proven: false, desc: "write only the transitions between ordered fragments — connective tissue, never a rewrite" },
+  { name: "title",     mnemonic: "ttl",             arity: "any",   proven: false, desc: "name each chunk of a document with one short title — for print-outline (doc→outline)" },
 ];
 export const verbByToken = t =>
   VERBS.find(v => v.name === t || v.mnemonic === t || v.key === t) || null;
@@ -229,6 +230,18 @@ Return ONLY valid JSON:
 {"short":"<the through-line the fragments trace, stated as a claim>","results":["<transition from fragment 1 to 2>","<transition from fragment 2 to 3>"],"suggest":${SUGGEST_SCHEMA}}`;
   }
 
+  if (verb === "title") {
+    const chunks = inputs.map((t, i) => `[CHUNK ${i + 1}]\n${t}`).join("\n\n");
+    return `You are an operator inside a thinking instrument. Below are ${inputs.length} ordered chunks of a document being turned into an outline. For EACH chunk, write ONE short title (≤8 words) naming what that chunk is about — a node label, not a summary, not a rewrite of the chunk.
+
+Produce EXACTLY ${inputs.length} titles, in chunk order.
+
+${chunks}
+
+Return ONLY valid JSON:
+{"short":"<the through-line these chunks share, stated as a claim>","results":["<title for chunk 1>","<title for chunk 2>"],"suggest":${SUGGEST_SCHEMA}}`;
+  }
+
   if (verb === "invert") {
     return `You are an operator inside a thinking instrument. Invert this thought: assume its exact opposite is true and argue that in earnest — a genuine flip, not a critique. Then name what survives the inversion (what holds under BOTH the claim and its negation).
 
@@ -291,6 +304,7 @@ function mockStructure(verb, inputs) {
   if (verb === "fork") return { short: `MOCK fork: ${gist}`, sections: [], results: [`MOCK framing 1 — ${gist}`, `MOCK framing 2 — ${gist}`, `MOCK framing 3 — ${gist}`], suggest: [{ verb: "distill", why: "mock" }, { verb: "premortem", why: "mock" }] };
   if (verb === "cast") return { short: `MOCK cast: ${gist}`, sections: [], results: [`MOCK angle 1 — ${gist}`, `MOCK angle 2 — ${gist}`, `MOCK angle 3 — ${gist}`], suggest: [{ verb: "adjudicate", why: "mock" }] };
   if (verb === "stitch") return { short: `MOCK stitch: ${gist}`, sections: [], results: inputs.slice(1).map((_, i) => `MOCK transition ${i + 1}→${i + 2} — ${gist}`), suggest: [{ verb: "distill", why: "mock" }] };
+  if (verb === "title") return { short: `MOCK titles: ${gist}`, sections: [], results: inputs.map((t, i) => `MOCK title ${i + 1} — ${String(t).replace(/\s+/g, " ").trim().slice(0, 24)}`), suggest: [{ verb: "distill", why: "mock" }] };
   if (verb === "adjudicate" || verb === "synthesize" || verb === "merge") return { short: `MOCK crux: ${gist}`, sections: [{ label: "The crux", content: `MOCK crux — ${gist}` }, { label: "Reconciliation", content: `MOCK reconciliation — ${gist}` }], results: [], suggest: [{ verb: "fork", why: "mock" }] };
   if (INQUIRY[verb]) { const nx = nextInquiry(verb); return { short: `MOCK ${verb}: ${gist}`, sections: [], results: [`MOCK question 1 — ${gist}?`, `MOCK question 2 — ${gist}?`], suggest: nx.length ? nx.map(([v, line]) => ({ verb: v, why: `mock ${line}` })) : [{ verb: "clarify", why: "mock" }] }; }
   if (verb === "elaborate") return { short: `MOCK elaborate: ${gist}`, sections: [{ label: "elaboration", content: `MOCK fuller detail — ${gist} — expanded into a paragraph of grounded specifics.` }], results: [], suggest: [{ verb: "distill", why: "mock" }] };
@@ -299,7 +313,7 @@ function mockStructure(verb, inputs) {
 
 // Speed tier: light/single-pass verbs run on the fast model (~5s); multi-step reasoning stays on sonnet (~20s).
 // Reversible policy — move a verb between tiers by editing this set. Unknown/custom verbs default to sonnet.
-const FAST_VERBS = new Set([...Object.keys(INQUIRY), "lens", "extend", "drill-down", "gap", "assume", "oppose", "cast"]);
+const FAST_VERBS = new Set([...Object.keys(INQUIRY), "lens", "extend", "drill-down", "gap", "assume", "oppose", "cast", "title"]);
 const pickModel = verb => FAST_VERBS.has(verb) ? "haiku" : "sonnet";
 
 // elaborate is the deliberate exception to terse-by-default — it exists to ADD detail, so it gets an expansive prompt, not the brevity limit.

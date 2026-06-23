@@ -4,6 +4,79 @@ Human-run review steps (not automated). Each command is standalone.
 
 ---
 
+## Graph↔Document Layer (S1–S5)
+
+Completed: 2026-06-23 · Session: explore-latent/projection-grammar · Branch: `graph-doc-layer` (worktree)
+Commits: `ccb5d99` S1 · `5636a85` S2 · `933cac2` S3 · `a38b939` S5 · Handoff: `.ai/handoff/outline-doc-workspace-0622.md`
+
+Scope: many outlines/documents (session-RAM) + the projection motions. Disk persistence deliberately deferred (watch-point).
+
+### Pre-work — run the worktree build
+```
+cd /Users/god/projects/ai-jank/thought-wright/.claude/worktrees/graph-doc-layer/src
+```
+```
+PORT=3356 node server.mjs
+```
+```
+open http://localhost:3356
+```
+(Port 3356 avoids your existing 3334 server. Open via http://, not file://.)
+
+### Headless verification already passed (for reference)
+```
+node --check /Users/god/projects/ai-jank/thought-wright/.claude/worktrees/graph-doc-layer/src/core/verbs.mjs
+```
+Inline script parses · `compileMarkdown` depth/body/pending-exclude · `title` schema N→N (mock + REAL model: 3 chunks → 3 aligned titles) · chunking 4-block split · `[^id]` ref parse — all PASS.
+
+**Interactive verification (real keystrokes via playwright-core + Chrome) — 12/12 PASS, 0 JS errors:**
+```
+cd /Users/god/projects/ai-jank/thought-wright/.claude/worktrees/graph-doc-layer/src && WK_MOCK=1 PORT=3356 node server.mjs &
+```
+```
+node /Users/god/projects/ai-jank/thought-wright/.claude/worktrees/graph-doc-layer/.ai/tmp/verify-graph-layer.cjs
+```
+Drives F1 switcher (open/create/switch-back, kind-aware DOC), `I` compile (markdown + zero model bytes + pane switch), Shift-Cmd-Enter print-outline (5 nodes + MOCK titles), Cmd-Enter harvest (6→7), `r` ref-pointer insert, Alt-Enter jump-to-node. The checklist below is a human confirmation of the same paths (uses the REAL model for titling).
+
+### S1 — Multi-workspace + F1 kind-aware switcher
+- [ ] Outline pane, press **F1** → operator buffer shows an `OUTLINE` switcher with the `attention-paradox` chip.
+- [ ] Type `scratch` → `+ scratch` chip → **Enter** → bench switches to a new empty outline (flash `created outline: scratch`).
+- [ ] **F1**, type `att`, **Enter** → switches back; original nodes reappear.
+- [ ] Focus the document pane, **F1** → switcher reads `DOC` (kind-aware), not OUTLINE.
+- [ ] DOC switcher: type `notes` + **Enter** → editor clears to new doc; **F1** → `att` → **Enter** restores original text.
+- [ ] **Esc** in either switcher cancels with no change.
+
+### S2 — compile / `I` (outline → document)
+- [ ] Outline pane, focus root, press **`I`** (shift-i) → a new document opens with the subtree as markdown (root `#`, children `##`…).
+- [ ] Compiled text is **verbatim** node content — no model prose (zero model bytes).
+- [ ] Focus a child, **`I`** → compiles just that subtree.
+- [ ] Lowercase **`i`** still inserts a single node inline (the one-node sibling of `I`).
+
+### S3 — print-outline (document → new outline)
+- [ ] In a doc with several blank-line paragraphs, press **Shift-Cmd-Enter** (or Shift-Ctrl-Enter).
+- [ ] Bench switches immediately to a NEW outline; nodes appear as **ephemeral proposals**, one per paragraph, bodies = paragraph text.
+- [ ] Within seconds, placeholder labels become **model titles** (flash `titled N/N — strike to commit`).
+- [ ] Striking a node commits it (#1: nothing commits through inaction).
+- [ ] Source document is **unchanged**; new outline root carries a `fromDoc` back-reference.
+
+### S4 — harvest (document chunk → node)  *(existing harvestChunk, now workspace-aware)*
+- [ ] Switch to a target outline (F1). In a doc, cursor in a paragraph (or select), press **Cmd-Enter** (or Ctrl-Enter).
+- [ ] A new node appears in the **active** outline (first sentence = label, rest = body).
+- [ ] The doc keeps the text and gets a `[^…]` provenance marker appended (copy, not move).
+
+### S5 — reference / `r` (insert pointer) + Alt-Enter (follow)
+- [ ] Outline pane, focus a node, press **`r`** → a `[^<node-id>]` marker inserts into the doc at its cursor (a pointer, NOT the body — contrast `i`).
+- [ ] In the doc, cursor on a line with a `[^<id>]` marker, press **Alt-Enter** → bench focuses that node. Keyboard only.
+- [ ] Marker for a node not in the active outline → flash `ref target not in this outline`.
+
+### Watch-points (known, deliberate)
+- **Session-RAM only** — outlines/documents vanish on reload (disk persistence deferred).
+- **Chunking granularity** — blank-line paragraphs → nodes (reversible default).
+- **Cross-outline ref jump** — Alt-Enter resolves only targets in the active outline.
+- **Compiled doc includes ephemeral nodes** except `pending` — refine to committed-only if noisy.
+
+---
+
 ## Palette autoselect fix + cast/P-demote/edit-tags/invert/add-verb batch (core + server + web)
 
 Completed: 2026-06-16 · Session: n/a (palette-batch) · Commit: n/a (repo not git-initialized)
