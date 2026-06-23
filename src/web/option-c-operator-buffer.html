@@ -1874,6 +1874,12 @@ document.addEventListener('keydown', e => {
     if (activePan === 'bench') compileToDoc();
   }
 
+  // reference: insert a pointer to the focused node into the doc — `r` (a guidepost, not inlined content)
+  else if (e.key === 'r' && activePan === 'bench') {
+    e.preventDefault();
+    insertReference();
+  }
+
   // nest: become child of node above in DFS
   else if (e.key === '>') {
     e.preventDefault();
@@ -2075,6 +2081,7 @@ docEditor = CodeMirror(document.getElementById('docEditor'), {
     'Ctrl-Enter': harvestChunk,
     'Shift-Cmd-Enter': printOutline,
     'Shift-Ctrl-Enter': printOutline,
+    'Alt-Enter': jumpToRefAtCursor,
     F1: () => openSwitcher('doc'),
   },
 });
@@ -2196,6 +2203,36 @@ async function printOutline() {
   } catch (e) {
     flash('titling failed — placeholders kept (strike to commit)');
   }
+}
+
+// ── reference / `r` (S5): insert a POINTER to the focused node into the doc (not its content — contrast `i`) ──
+function insertReference() {
+  const vis = visibleNodes();
+  const n = vis[focusIdx]?.node;
+  if (!n) { flash('nothing focused'); return; }
+  if (!docEditor) { flash('editor not ready', 'doc'); return; }
+  docEditor.replaceRange(`[^${n.id}] `, docEditor.getCursor());   // a guidepost marker, not inlined body
+  if (!Array.isArray(n.refs)) n.refs = [];
+  if (!n.refs.includes(activeDoc)) n.refs.push(activeDoc);        // node records it is referenced (back-link)
+  flash(`ref → ${n.label.slice(0, 24)}`, 'doc');
+}
+
+// follow a reference: from the doc, jump to the [^id] node on the cursor's line, focusing it in the outline
+function jumpToRefAtCursor() {
+  const cm = docEditor; if (!cm) return;
+  const line = cm.getLine(cm.getCursor().line) || '';
+  const ids = [...line.matchAll(/\[\^([a-z0-9-]+)\]/gi)].map(m => m[1]);
+  for (const id of ids) {
+    const idx = visibleNodes().findIndex(v => v.node.id === id);
+    if (idx >= 0) {
+      focusIdx = idx; activePan = 'bench';
+      cm.getInputField().blur(); document.body.focus();
+      renderBench(); renderPanes();
+      flash(`→ ${id.slice(0, 24)}`);
+      return;
+    }
+  }
+  flash(ids.length ? 'ref target not in this outline' : 'no reference on this line', 'doc');
 }
 
 // ── harvest: bring a doc chunk back to the bench ──
