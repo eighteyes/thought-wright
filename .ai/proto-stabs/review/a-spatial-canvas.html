@@ -1,0 +1,49 @@
+<!--
+  a-spatial-canvas.html — proto-buddy review wrapper for Stab A (spatial-canvas)
+  One line: embeds the live stab-A app (localhost:8788) in an iframe with annotatable design-facet chips.
+  Responsibilities:
+    - Frame the live, drivable stab-A prototype so it runs against its own node server
+    - Expose per-facet annotation targets (Layout/Diverge/Bench/Document/Grammar/Persistence) for proto-buddy
+    - Carry the stab's identity (thesis, avg score, winner mark) as review context
+-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A · spatial-canvas</title>
+<style>
+  :root { color-scheme: dark; }
+  html,body { margin:0; height:100%; background:#0e0f13; color:#e6e7ea; font:13px/1.4 ui-monospace,Menlo,monospace; }
+  body { display:flex; flex-direction:column; }
+  header { flex:0 0 auto; padding:8px 12px; border-bottom:1px solid #23252c; background:#15171c; }
+  .row1 { display:flex; align-items:center; gap:10px; }
+  .badge { background:#3a5; color:#04130a; font-weight:700; padding:1px 8px; border-radius:4px; }
+  .name { font-weight:700; }
+  .thesis { color:#9aa0ac; }
+  .meta { margin-left:auto; display:flex; gap:12px; align-items:center; color:#9aa0ac; }
+  .star { color:#f2c14e; }
+  .row2 { margin-top:7px; display:flex; gap:6px; flex-wrap:wrap; }
+  .facet { background:#1d2027; border:1px solid #2c2f38; color:#c5c9d2; padding:2px 9px; border-radius:999px; cursor:default; }
+  iframe { flex:1 1 auto; width:100%; border:0; background:#fff; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row1">
+    <span class="badge">A</span>
+    <span class="name">spatial-canvas</span>
+    <span class="thesis">— the 2D plane pushed all the way: bench / tree / document as distinct regions; fork-siblings stay co-visible</span>
+    <span class="meta"><span class="star">★ recommended winner</span><span>avg 7.75</span><span>▶ live :8788</span></span>
+  </div>
+  <div class="row2">
+    <span class="facet">Layout</span>
+    <span class="facet">Diverge (fork)</span>
+    <span class="facet">Bench / queue</span>
+    <span class="facet">Document / projection</span>
+    <span class="facet">Keyboard grammar</span>
+    <span class="facet">Persistence</span>
+  </div>
+</header>
+<iframe src="http://localhost:8788/" title="stab-A live app"></iframe>
+</body>
+</html>

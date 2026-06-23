@@ -1,0 +1,13 @@
+// mk-C3-08-hud.mjs — confirm ? still toggles the HUD open (content was rewritten; mechanism must survive)
+import { drive } from '/Users/god/projects/ai-jank/thought-wright/.ai/tmp/mk-driver.mjs'
+const d = await drive('http://localhost:8813/')
+await d.press('g'); await d.press('1', 500)
+const onBefore = await d.pg.evaluate(()=> document.getElementById('hud').classList.contains('on'))
+await d.press('?', 500)
+const onAfter = await d.pg.evaluate(()=> document.getElementById('hud').classList.contains('on'))
+const hudText = await d.pg.evaluate(()=> document.getElementById('hud').innerText)
+console.log('HUD on before ?:', onBefore, '| after ?:', onAfter)
+console.log('HUD mentions accept→workbench:', /accept→workbench/i.test(hudText))
+console.log('HUD mentions Tab cycle three cols:', /DOCUMENT→WORKBENCH→QUEUE/i.test(hudText))
+console.log('--- ERRS ---', d.errs)
+await d.close()

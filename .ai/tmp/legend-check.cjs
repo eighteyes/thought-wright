@@ -1,0 +1,22 @@
+const { chromium } = require('playwright-core');
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+(async()=>{
+  const b=await chromium.launch({headless:true}); const p=await b.newPage();
+  const errs=[]; p.on('pageerror',e=>errs.push(e.message));
+  await p.goto('http://localhost:3334/',{waitUntil:'networkidle'}); await sleep(400);
+  const legend=()=>p.$eval('#augSections',e=>e.innerText.replace(/\s+/g,' ').trim()).catch(()=>'?');
+  const activeLeg=()=>p.$$eval('#augSections .secleg.active',e=>e.map(x=>x.textContent.trim())).catch(()=>[]);
+  const libHasHeaders=()=>p.$eval('#augLibrary',e=>/DIVERGE|CRITIQUE|REDUCE|INQUIRE/i.test(e.innerText)).catch(()=>'?');
+  const libVerbs=()=>p.$$eval('#augLibrary .aug-verb-row .aug-key',e=>e.map(x=>x.textContent.trim()).join(' ')).catch(()=>'?');
+  await p.keyboard.press('Space'); await sleep(200);
+  console.log('legend (top):', await legend());
+  console.log('list has section headers? (should be false):', await libHasHeaders());
+  console.log('list verbs (flat):', await libVerbs());
+  await p.keyboard.press('4'); await sleep(200);
+  console.log('after "4" — active legend:', JSON.stringify(await activeLeg()));
+  console.log('  list verbs:', await libVerbs());
+  await p.keyboard.press('0'); await sleep(150);
+  console.log('after "0" — active legend:', JSON.stringify(await activeLeg()));
+  console.log('errors:', errs.length?errs.join('|'):'(none)');
+  await b.close();
+})().catch(e=>console.error('crash',e.message));

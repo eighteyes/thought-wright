@@ -1,0 +1,11 @@
+# dependencies (dir or symlink)
+node_modules
+
+# machine-only runtime sidecars — corpus state (bench, focus, hoist, marks, trash)
+.wk/
+
+# runtime logs
+*.log
+
+# OS junk
+.DS_Store

@@ -1,0 +1,15 @@
+import { drive } from '/Users/god/projects/ai-jank/thought-wright/.ai/tmp/mk-driver.mjs'
+const d = await drive('http://localhost:8812/')
+console.log('=== COLD FIRST SCREEN ===\n' + await d.text())
+console.log('\n=== ACTIVE ELEMENT ===\n', JSON.stringify(await d.active()))
+await d.shot('/Users/god/projects/ai-jank/thought-wright/.ai/tests/shots/mk-B-cold.png')
+// try help overlays
+await d.press('?')
+console.log('\n=== AFTER ? ===\n' + await d.text())
+await d.shot('/Users/god/projects/ai-jank/thought-wright/.ai/tests/shots/mk-B-help-question.png')
+await d.press('Escape')
+await d.press('h')
+console.log('\n=== AFTER h ===\n' + await d.text())
+await d.shot('/Users/god/projects/ai-jank/thought-wright/.ai/tests/shots/mk-B-help-h.png')
+console.log('\nCONSOLE ERRORS:', d.errs)
+await d.close()

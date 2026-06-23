@@ -1,0 +1,50 @@
+<!--
+  b-modal-buffer.html — proto-buddy review wrapper for Stab B (modal-buffer)
+  One line: embeds the live stab-B app (localhost:8789) in an iframe with annotatable design-facet chips.
+  Responsibilities:
+    - Frame the live, drivable stab-B prototype so it runs against its own node server
+    - Expose per-facet annotation targets (Layout/Diverge/Bench/Document/Grammar/Persistence) for proto-buddy
+    - Carry the stab's identity (thesis, avg score, known ace-jump caveat) as review context
+-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>B · modal-buffer</title>
+<style>
+  :root { color-scheme: dark; }
+  html,body { margin:0; height:100%; background:#0e0f13; color:#e6e7ea; font:13px/1.4 ui-monospace,Menlo,monospace; }
+  body { display:flex; flex-direction:column; }
+  header { flex:0 0 auto; padding:8px 12px; border-bottom:1px solid #23252c; background:#15171c; }
+  .row1 { display:flex; align-items:center; gap:10px; }
+  .badge { background:#58e; color:#02091a; font-weight:700; padding:1px 8px; border-radius:4px; }
+  .name { font-weight:700; }
+  .thesis { color:#9aa0ac; }
+  .meta { margin-left:auto; display:flex; gap:12px; align-items:center; color:#9aa0ac; }
+  .row2 { margin-top:7px; display:flex; gap:6px; flex-wrap:wrap; }
+  .facet { background:#1d2027; border:1px solid #2c2f38; color:#c5c9d2; padding:2px 9px; border-radius:999px; cursor:default; }
+  .warn { color:#e8a; }
+  iframe { flex:1 1 auto; width:100%; border:0; background:#fff; }
+</style>
+</head>
+<body>
+<header>
+  <div class="row1">
+    <span class="badge">B</span>
+    <span class="name">modal-buffer</span>
+    <span class="thesis">— vim-native modal operator grammar: bench-as-buffer, verb+motion+count, the north-star TUI rendered to web</span>
+    <span class="meta"><span>avg 8.00</span><span>▶ live :8789</span></span>
+  </div>
+  <div class="row2">
+    <span class="facet">Layout</span>
+    <span class="facet">Diverge (cast/fork)</span>
+    <span class="facet">Bench / queue</span>
+    <span class="facet">Document / projection</span>
+    <span class="facet">Keyboard grammar</span>
+    <span class="facet">Persistence</span>
+    <span class="facet warn">⚠ ace-jump downward-only</span>
+  </div>
+</header>
+<iframe src="http://localhost:8789/" title="stab-B live app"></iframe>
+</body>
+</html>

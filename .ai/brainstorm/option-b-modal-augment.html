@@ -1,0 +1,309 @@
+<!-- Option B: Single focus pane + modal AUGMENT overlay -->
+<!-- The bench and doc take turns in full focus; Space drops an AUGMENT overlay -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0e0e0e;
+    color: #c0c0c0;
+    font-family: 'JetBrains Mono', 'Fira Mono', 'Menlo', monospace;
+    font-size: 13px;
+    line-height: 1.5;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* title bar */
+  .titlebar {
+    background: #111;
+    border-bottom: 1px solid #1e1e1e;
+    padding: 4px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 11px;
+    color: #444;
+    flex-shrink: 0;
+  }
+  .titlebar .crumb { color: #556; }
+  .titlebar .active { color: #8090b8; }
+  .titlebar .view-toggle {
+    margin-left: auto;
+    display: flex;
+    gap: 0;
+    border: 1px solid #222;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .view-btn {
+    padding: 1px 10px;
+    font-size: 10px;
+    color: #445;
+    cursor: default;
+    background: #111;
+  }
+  .view-btn.on { background: #1a2035; color: #6070a0; }
+
+  /* main content area */
+  .content-area {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    position: relative;
+  }
+
+  /* bench view (active) */
+  .bench-view {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 20px;
+  }
+  .tree-node {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 4px 8px;
+    margin-bottom: 1px;
+    border-radius: 4px;
+    cursor: default;
+  }
+  .tree-node:hover { background: #131313; }
+  .tree-node.focused { background: #101820; outline: 1px solid #1e3058; }
+  .tree-node.depth1 { padding-left: 24px; }
+  .tree-node.depth2 { padding-left: 42px; }
+  .tree-node.eph { opacity: 0.7; }
+  .bullet { color: #333; font-size: 11px; width: 12px; flex-shrink: 0; }
+  .bullet.marked { color: #4060c0; }
+  .bullet.eph { color: #604020; }
+  .node-text { color: #909090; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .node-text.focused-text { color: #d0d8f0; }
+  .node-meta { font-size: 10px; color: #2a3050; flex-shrink: 0; }
+  .node-kind-badge {
+    font-size: 9px;
+    padding: 0px 5px;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+  .badge-fork { background: #1a2030; color: #404870; }
+  .badge-eph  { background: #1e1408; color: #604820; }
+  .badge-root { background: #102010; color: #305030; }
+
+  /* AUGMENT overlay */
+  .augment-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.82);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    backdrop-filter: blur(1px);
+  }
+  .augment-panel {
+    background: #0d1220;
+    border: 1px solid #2a3a60;
+    border-radius: 8px;
+    width: 560px;
+    box-shadow: 0 8px 40px rgba(0,0,80,0.5);
+    overflow: hidden;
+  }
+  .aug-header {
+    background: #111828;
+    border-bottom: 1px solid #1e2840;
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .aug-mode-badge {
+    background: #1f2e00;
+    border: 1px solid #3a5000;
+    color: #90c030;
+    font-size: 10px;
+    font-weight: bold;
+    padding: 1px 8px;
+    border-radius: 10px;
+    letter-spacing: 0.06em;
+  }
+  .aug-context {
+    font-size: 11px;
+    color: #4060a0;
+  }
+  .aug-context .node-ref { color: #6080c0; }
+
+  .aug-verbs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 14px;
+  }
+  .verb-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 5px;
+    border: 1px solid #1a2038;
+    cursor: default;
+    background: #0d1220;
+  }
+  .verb-row:hover { background: #111828; border-color: #253060; }
+  .verb-row.suggested { border-color: #253860; }
+  .verb-key {
+    width: 22px;
+    height: 22px;
+    background: #131c30;
+    border: 1px solid #253050;
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    color: #6080c0;
+    flex-shrink: 0;
+    font-weight: bold;
+  }
+  .verb-name { font-size: 12px; color: #7090b8; flex-shrink: 0; width: 90px; }
+  .verb-desc { font-size: 10px; color: #384060; flex: 1; }
+  .verb-row.suggested .verb-name { color: #90b0e0; }
+  .verb-row.suggested .verb-desc { color: #4a5878; }
+
+  .aug-suggest-label {
+    padding: 4px 14px 0;
+    font-size: 10px;
+    color: #304060;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .aug-footer {
+    border-top: 1px solid #1a2438;
+    padding: 8px 16px;
+    display: flex;
+    gap: 12px;
+    font-size: 10px;
+    color: #2a3858;
+  }
+  .aug-footer .esc { color: #384868; }
+
+  /* bottom status */
+  .statusbar {
+    background: #090909;
+    border-top: 1px solid #181818;
+    padding: 4px 14px;
+    font-size: 11px;
+    color: #333;
+    display: flex;
+    gap: 14px;
+    flex-shrink: 0;
+  }
+  .statusbar .marks { color: #3a4880; }
+  .statusbar .hint { margin-left: auto; color: #282828; }
+</style>
+
+<div class="titlebar">
+  <span class="crumb">workshop</span>
+  <span>·</span>
+  <span class="active">space 1</span>
+  <span>·</span>
+  <span class="crumb">thesis corpus</span>
+  <div class="view-toggle">
+    <div class="view-btn on">bench</div>
+    <div class="view-btn">doc</div>
+  </div>
+</div>
+
+<div class="content-area">
+
+  <!-- Bench (full view, underneath overlay) -->
+  <div class="bench-view">
+
+    <div class="tree-node">
+      <span class="bullet">●</span>
+      <span class="node-text">The Attention Paradox — root thesis</span>
+      <span class="badge-root node-kind-badge">root</span>
+    </div>
+    <div class="tree-node depth1 focused">
+      <span class="bullet marked">@</span>
+      <span class="node-text focused-text">attention-cost-5f2a — Tools demanding what they promised to free</span>
+      <span class="badge-root node-kind-badge" style="background:#101828;color:#304060">note</span>
+    </div>
+    <div class="tree-node depth1">
+      <span class="bullet marked">@</span>
+      <span class="node-text">org-displaces-7b1c — Organizing displaces thinking</span>
+      <span class="badge-root node-kind-badge" style="background:#101828;color:#304060">note</span>
+    </div>
+    <div class="tree-node depth1 eph">
+      <span class="bullet eph">◇</span>
+      <span class="node-text" style="color:#706040">eph-a3f1 — Framing 1: Tool complexity as cognitive tax</span>
+      <span class="badge-eph node-kind-badge">fork</span>
+    </div>
+    <div class="tree-node depth1 eph">
+      <span class="bullet eph">◇</span>
+      <span class="node-text" style="color:#706040">eph-d4e7 — Framing 2: Attention as the actual currency</span>
+      <span class="badge-eph node-kind-badge">fork</span>
+    </div>
+  </div>
+
+  <!-- AUGMENT overlay (Space triggers this) -->
+  <div class="augment-overlay">
+    <div class="augment-panel">
+      <div class="aug-header">
+        <span class="aug-mode-badge">AUGMENT</span>
+        <span class="aug-context">on <span class="node-ref">@ 2 marked</span> — attention-cost, org-displaces</span>
+      </div>
+
+      <div class="aug-suggest-label">predicted · fits this material</div>
+      <div class="aug-verbs">
+        <div class="verb-row suggested">
+          <div class="verb-key">a</div>
+          <div class="verb-name">adjudicate</div>
+          <div class="verb-desc">name the buried crux both diverge on</div>
+        </div>
+        <div class="verb-row suggested">
+          <div class="verb-key">s</div>
+          <div class="verb-name">synthesize</div>
+          <div class="verb-desc">what bridges them across spaces</div>
+        </div>
+      </div>
+
+      <div class="aug-suggest-label" style="margin-top:-4px">library</div>
+      <div class="aug-verbs">
+        <div class="verb-row">
+          <div class="verb-key">f</div>
+          <div class="verb-name">fork</div>
+          <div class="verb-desc">branch into framings</div>
+        </div>
+        <div class="verb-row">
+          <div class="verb-key">d</div>
+          <div class="verb-name">distill</div>
+          <div class="verb-desc">compress to load-bearing core</div>
+        </div>
+        <div class="verb-row">
+          <div class="verb-key">c</div>
+          <div class="verb-name">cast</div>
+          <div class="verb-desc">diverge into N angles</div>
+        </div>
+        <div class="verb-row">
+          <div class="verb-key">p</div>
+          <div class="verb-name">premortem</div>
+          <div class="verb-desc">assume it failed — surface risks</div>
+        </div>
+      </div>
+
+      <div class="aug-footer">
+        <span class="esc">Esc → back to HUMAN</span>
+        <span>key fires immediately · result lands on bench as ◇</span>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="statusbar">
+  <span>↑↓ navigate</span>
+  <span class="marks">@ 2 marked</span>
+  <span>Tab switch bench/doc</span>
+  <span class="hint">Space → AUGMENT</span>
+</div>

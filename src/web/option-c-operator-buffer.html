@@ -1,0 +1,2106 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>wk — operator buffer TUI</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/codemirror@5.65.17/lib/codemirror.css">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  background: #0b0b0f;
+  color: #b8bcd0;
+  font-family: 'JetBrains Mono', 'Fira Mono', 'Menlo', monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+}
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── window chrome ── */
+.winbar {
+  background: #0f0f18;
+  border-bottom: 1px solid #1c1c2c;
+  padding: 3px 14px;
+  font-size: 11px;
+  color: #303348;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 24px;
+}
+.winbar .wk { color: #4858a8; font-weight: bold; }
+.winbar .space-name { color: #6070b0; }
+.mode-pill {
+  margin-left: auto;
+  font-size: 10px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  border: 1px solid;
+  letter-spacing: 0.06em;
+  font-weight: bold;
+  transition: all 0.1s;
+}
+.mode-human { color: #3a9040; border-color: #1d4020; background: #0b180c; }
+.mode-aug   { color: #c08020; border-color: #503000; background: #1a1000; }
+
+/* ── split ── */
+.split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.pane { display: flex; flex-direction: column; overflow: hidden; }
+.pane-bench { width: 50%; border-right: 1px solid #161624; position: relative; }
+.pane-doc   { flex: 1; position: relative; }
+/* settings: w (in the ? overlay) swaps doc / outline sides — move the divider to match */
+.split.swapped { flex-direction: row-reverse; }
+.split.swapped .pane-bench { border-right: none; border-left: 1px solid #161624; }
+
+.pane-title {
+  padding: 3px 14px;
+  font-size: 10px;
+  color: #283050;
+  border-bottom: 1px solid #141420;
+  background: #0d0d18;
+  flex-shrink: 0;
+  display: flex;
+  justify-content: space-between;
+  height: 22px;
+  align-items: center;
+  transition: border-color 0.1s;
+}
+.pane-title.active-pane { border-bottom-color: #2a3a70; color: #4050a0; }
+
+/* ── node detail ── */
+.node-detail {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border-top: 1px solid #141428;
+  padding: 10px 14px 12px;
+  background: #09090f;
+  position: relative;
+}
+
+/* note pop-out overlay */
+.note-overlay {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  background: #0d0d1c;
+  border-top: 1px solid #2a3858;
+  padding: 10px 14px;
+  z-index: 20;
+  box-shadow: 0 -4px 16px rgba(0,0,0,.6);
+}
+.note-overlay.hidden { display: none; }
+.nd-empty { color: #1e2438; font-size: 11px; font-style: italic; }
+.note-input {
+  width: 100%;
+  background: #0d0d1a;
+  border: 1px solid #2a3858;
+  border-radius: 3px;
+  color: #c0c8e8;
+  font-family: inherit;
+  font-size: 12px;
+  padding: 4px 8px;
+  outline: none;
+  box-sizing: border-box;
+  resize: none;
+}
+.note-input:focus { border-color: #3a5080; }
+.nd-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 7px;
+  flex-wrap: wrap;
+}
+.nd-chip {
+  font-size: 9px;
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid #1a2838;
+  color: #304058;
+}
+.nd-chip.eph  { color: #605030; border-color: #382010; }
+.nd-chip.indoc { color: #2a5040; border-color: #1a3828; }
+.nd-chip.marked { color: #2848a8; border-color: #1a2c60; }
+.nd-id-slug { font-size: 10px; color: #1e2838; margin-left: auto; }
+.nd-label {
+  font-size: 13px;
+  color: #9098c0;
+  margin-bottom: 7px;
+  line-height: 1.45;
+}
+.nd-parent-line {
+  font-size: 10px;
+  color: #283048;
+  margin-bottom: 6px;
+}
+.nd-parent-line span { color: #3a4868; }
+.nd-body {
+  font-size: 11.5px;
+  color: #5a6880;
+  line-height: 1.75;
+  margin-bottom: 6px;
+}
+.nd-meta {
+  margin-top: 6px;
+  font-size: 10px;
+  color: #1e2838;
+  display: flex;
+  gap: 10px;
+}
+.nd-meta .nd-wc { color: #283048; }
+.nd-hint { font-size: 10px; color: #1e2838; margin-top: 6px; }
+
+/* ── document ── */
+/* left-column line marking the paragraph-at-cursor that will harvest to the bench */
+.cm-harvest-line { box-shadow: inset 2px 0 0 0 #4a6cff; }
+
+/* ── bench ── */
+.bench-scroll { flex: 0 1 auto; min-height: 60px; max-height: 40%; overflow-y: auto; padding: 8px 10px; }
+
+.hoist-trail {
+  font-size: 10px;
+  color: #384060;
+  margin-bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: #0d1020;
+  border: 1px solid #1a2030;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: default;
+}
+.hoist-trail.hidden { display: none; }
+
+.bn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 6px;
+  border-radius: 3px;
+  margin-bottom: 2px;
+  cursor: default;
+  font-size: 12px;
+  transition: background 0.08s;
+  position: relative;
+}
+.bn:hover { background: #0e1220; }
+.bn.focused { background: #0f1a30; outline: 1px solid #1e3060; }
+.bn.hidden { display: none; }
+@keyframes pulse { 0%,100%{opacity:.35} 50%{opacity:.8} }
+.bn-pulse { animation: pulse 1.2s ease-in-out infinite; }
+
+.bn-num {
+  font-size: 10px;
+  color: #1e2840;
+  width: 16px;
+  text-align: right;
+  flex-shrink: 0;
+}
+.bn.focused .bn-num { color: #3a56b0; }
+
+.bn-connector {
+  font-size: 12px;
+  color: #1a2438;
+  white-space: pre;
+  flex-shrink: 0;
+  letter-spacing: 0;
+}
+.bn.focused .bn-connector { color: #2a3a58; }
+
+.bn-bullet { font-size: 10px; width: 12px; flex-shrink: 0; text-align: center; }
+.bn-fold { font-size: 9px; color: #3a4a70; flex-shrink: 0; min-width: 10px; }
+.bn.focused .bn-fold { color: #6078b0; }
+.bc { color: #305040; }
+.be { color: #503020; }
+.bm { color: #3050c0; }
+.bn-pred { color: #d0c000; font-size: 9px; width: 10px; text-align: center; flex-shrink: 0; }
+
+.bn-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #7080a0; }
+.bn.focused .bn-label { color: #c0c8e8; }
+.bn-label.eph { color: #605030; font-style: italic; }
+
+.bn-wc {
+  font-size: 10px;
+  color: #222a3a;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.bn.focused .bn-wc { color: #3a4a68; }
+
+.bn-tags { display: flex; gap: 3px; flex-shrink: 0; }
+.tag {
+  font-size: 9px;
+  padding: 0 4px;
+  border-radius: 2px;
+  border: 1px solid;
+}
+.t-note { color: #304840; border-color: #1e3028; background: #0c1814; }
+.t-fork { color: #304060; border-color: #1e2c50; background: #0a1020; }
+.t-eph  { color: #503820; border-color: #381e08; background: #140a04; }
+.t-doc  { color: #403070; border-color: #281e50; background: #100820; }
+.t-mark { color: #2448a8; border-color: #1030a0; background: #060c28; }
+.t-tag  { color: #2c6a78; border-color: #14424c; background: #06141a; }
+.t-tag.active { color: #5fd0e0; border-color: #1e7a8c; background: #06222a; }
+.t-root { color: #305028; border-color: #1e3818; background: #0a1208; }
+
+/* ── flash toasts ── */
+.flash {
+  position: absolute;
+  background: #111828;
+  border: 1px solid #2a3a60;
+  border-radius: 3px;
+  padding: 4px 10px;
+  font-size: 11px;
+  color: #6080c0;
+  opacity: 0;
+  transition: opacity 0.15s;
+  pointer-events: none;
+  max-width: 90%;
+  z-index: 50;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.flash.show { opacity: 1; }
+/* bench flash: dynamically positioned above detail panel via JS */
+#flashBench {
+  bottom: 6px;
+  left: 10px;
+}
+/* doc flash: top of doc scroll */
+#flashDoc {
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* ── operator zone ── */
+.op-zone {
+  background: #08080f;
+  border-top: 1px solid #14142a;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.op-context {
+  height: 22px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border-bottom: 1px solid #0e0e1c;
+  gap: 10px;
+  font-size: 10px;
+  color: #252840;
+}
+.mark-badges { display: flex; gap: 5px; }
+.mark-badge {
+  background: #080e28;
+  border: 1px solid #1020a0;
+  color: #2848a8;
+  border-radius: 3px;
+  font-size: 9px;
+  padding: 0 5px;
+}
+.op-offers {
+  margin-left: auto;
+  display: flex;
+  gap: 5px;
+}
+.op-offer {
+  background: #0c0c1e;
+  border: 1px solid #181838;
+  border-radius: 3px;
+  padding: 1px 7px;
+  font-size: 10px;
+  color: #283060;
+  transition: all 0.1s;
+}
+.op-offer .k { color: #3848a8; }
+.op-offer.lit { border-color: #202878; color: #3858b0; }
+
+.op-buffer {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  gap: 0;
+}
+.op-sigil { color: #2838a0; font-size: 13px; margin-right: 8px; }
+.op-tokens { flex: 1; display: flex; align-items: center; gap: 4px; font-size: 13px; }
+.tok-verb { color: #6888e0; font-weight: bold; }
+.tok-sep  { color: #2a3060; }
+.tok-op   {
+  color: #4878c8;
+  background: #0a1628;
+  border: 1px solid #18305a;
+  border-radius: 3px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.tok-op.mark-set { color: #2848c0; background: #070c24; border-color: #10208a; }
+.tok-cursor {
+  display: inline-block;
+  width: 8px;
+  height: 14px;
+  background: #3858d0;
+  border-radius: 1px;
+  animation: bl 1s step-end infinite;
+  vertical-align: middle;
+}
+.op-idle { color: #1e2440; font-size: 12px; }
+.op-hint { margin-left: auto; padding-left: 12px; font-size: 11px; color: #2a3358; white-space: nowrap; }
+
+.op-preview {
+  height: 22px;
+  border-top: 1px solid #0e0e1c;
+  padding: 0 14px;
+  font-size: 10px;
+  color: #283060;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.op-preview .arr { color: #1e2848; }
+.op-preview .desc { color: #3050a0; }
+
+/* ── expand panels (augment + help) ── */
+.aug-expand, .help-expand {
+  overflow: hidden;
+  max-height: 0;
+  transition: max-height 0.18s ease;
+  border-top: 1px solid transparent;
+}
+.aug-expand.open  { max-height: 260px; border-top-color: #1a2a50; }
+.help-expand.open { max-height: 280px; border-top-color: #1e2830; }
+
+/* help panel */
+.help-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  padding: 8px 14px 10px;
+}
+.help-col-head {
+  font-size: 9px;
+  color: #283848;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #0e1828;
+  margin-bottom: 4px;
+}
+.help-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 11px;
+}
+.help-key {
+  color: #4060a0;
+  font-weight: bold;
+  width: 40px;
+  flex-shrink: 0;
+  font-size: 10px;
+}
+.help-desc { color: #304050; font-size: 10px; }
+.aug-ctx-bar {
+  padding: 6px 14px;
+  font-size: 11px;
+  color: #4060a0;
+  border-bottom: 1px solid #0e1828;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.aug-ctx-bar .aug-badge {
+  background: #1f2e00;
+  border: 1px solid #3a5000;
+  color: #90c030;
+  font-size: 10px;
+  font-weight: bold;
+  padding: 1px 8px;
+  border-radius: 10px;
+  letter-spacing: 0.06em;
+}
+.aug-ctx-bar .ref { color: #6080c0; }
+/* category legend next to AUGMENT — 1-9 filter the library; active highlighted, empty dimmed */
+.aug-sections { display: flex; flex-wrap: wrap; gap: 9px; font-size: 9px; text-transform: uppercase; letter-spacing: 0.05em; flex: 1; }
+.aug-sections .secleg { color: #38506c; white-space: nowrap; }
+.aug-sections .secleg.active { color: #5fd0e0; font-weight: bold; }
+.aug-sections .secleg.empty { color: #1b2535; }
+#augCtx { margin-left: auto; }
+.aug-section {
+  padding: 4px 14px 2px;
+  font-size: 9px;
+  color: #283850;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+/* in-grid section header (spans all columns of the .aug-verbs grid) */
+.aug-sec-head {
+  grid-column: 1 / -1;
+  padding: 6px 14px 2px;
+  font-size: 9px;
+  color: #38506c;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.aug-sec-head.active { color: #5fd0e0; }
+.aug-verbs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 4px 12px 6px;
+}
+.aug-verb-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 3px;
+  border: 1px solid #141e34;
+  background: #080e1c;
+  cursor: default;
+  transition: all 0.08s;
+}
+.aug-verb-row.dim { opacity: 0.18; }
+.aug-verb-row.suggested { border-color: #1e3050; }
+.aug-verb-row.match    { border-color: #1e3060; background: #0a1220; }
+.aug-verb-row.selected { border-color: #4060c0; background: #0d1a38; outline: 1px solid #2a4090; }
+.aug-verb-row.selected .aug-key  { color: #80a0e8; border-color: #3050b0; background: #101e40; }
+.aug-verb-row.selected .aug-verb-desc { color: #7090c0; }
+.aug-key {
+  min-width: 28px;
+  height: 18px;
+  background: #0e1828;
+  border: 1px solid #1e3050;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #5070b0;
+  flex-shrink: 0;
+  font-weight: bold;
+  padding: 0 3px;
+}
+.aug-verb-desc { font-size: 10px; color: #304058; flex: 1; line-height: 1.3; }
+.aug-verb-row.suggested .aug-verb-desc { color: #4a6080; }
+.aug-verb-row.match .aug-verb-desc { color: #7090b8; }
+
+/* ── CodeMirror overrides ── */
+#docEditor { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+.CodeMirror {
+  flex: 1;
+  height: 100%;
+  background: #09090f;
+  color: #b8bcd0;
+  font-family: 'JetBrains Mono', 'Fira Mono', 'Menlo', monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  padding: 18px 22px;
+}
+.CodeMirror-scroll { padding: 0; }
+.CodeMirror-cursor { border-left: 1px solid #6080c0; }
+.CodeMirror-selected { background: #131e38 !important; }
+.CodeMirror-focused .CodeMirror-selected { background: #1a2848 !important; }
+.CodeMirror-gutters { display: none; }
+.CodeMirror-lines { padding: 0; }
+.cm-header-1 { color: #c0c8e8; font-weight: bold; }
+.cm-header-2 { color: #9090b8; }
+.cm-em { color: #8090b0; font-style: italic; }
+.cm-strong { color: #c0c8e8; }
+.cm-link { color: #5070a8; }
+.cm-variable-2 { color: #6080b0; }
+.cm-comment { color: #405070; }
+</style>
+</head>
+<body>
+
+<div class="split">
+  <!-- Bench pane -->
+  <div class="pane pane-bench">
+    <div class="pane-title active-pane" id="benchTitle">
+      <span>BENCH</span>
+      <span id="benchStats" style="color:#283050">5 nodes · 2 eph</span>
+    </div>
+    <div class="bench-scroll" id="benchScroll">
+
+      <div class="hoist-trail hidden" id="hoistTrail">
+        <span id="trailIcon">↑</span>
+        <span id="hoistCrumb">root</span>
+        <span id="trailSuffix">/subtree</span>
+        <span id="trailHint" style="margin-left:auto;color:#252e40">u = exit hoist</span>
+      </div>
+
+      <!-- nodes injected by JS -->
+      <div id="nodeList"></div>
+
+    </div>
+    <div class="flash" id="flashBench"></div>
+    <div class="node-detail" id="nodeDetail">
+      <span class="nd-empty">navigate bench to see node detail</span>
+    </div>
+    <div class="note-overlay hidden" id="noteOverlay"></div>
+  </div>
+
+  <!-- Document pane -->
+  <div class="pane pane-doc">
+    <div class="pane-title" id="docTitle">
+      <span>DOCUMENT</span>
+      <span id="docName" style="color:#283050">my-essay-3h5a</span>
+    </div>
+    <div class="flash" id="flashDoc"></div>
+    <div id="docEditor"></div>
+  </div>
+</div>
+
+
+<!-- Operator zone -->
+<div class="op-zone">
+
+  <!-- Help expand: slides up when ? pressed -->
+  <div class="help-expand" id="helpExpand">
+    <div class="help-grid">
+      <div>
+        <div class="help-col-head">BENCH</div>
+        <div class="help-row"><span class="help-key">↑ ↓</span><span class="help-desc">navigate</span></div>
+        <div class="help-row"><span class="help-key">m</span><span class="help-desc">mark / unmark node</span></div>
+        <div class="help-row"><span class="help-key">0</span><span class="help-desc">clear all marks</span></div>
+        <div class="help-row"><span class="help-key">^↑ ^↓</span><span class="help-desc">sweep-mark while navigating (or ^J ^K)</span></div>
+        <div class="help-row"><span class="help-key">e</span><span class="help-desc">edit node label / body</span></div>
+        <div class="help-row"><span class="help-key">n</span><span class="help-desc">add note to focused node</span></div>
+        <div class="help-row"><span class="help-key">&gt; &lt;</span><span class="help-desc">nest / unnest node</span></div>
+        <div class="help-row"><span class="help-key">⇧↑ ⇧↓</span><span class="help-desc">reorder siblings</span></div>
+        <div class="help-row"><span class="help-key">h</span><span class="help-desc">hoist into subtree</span></div>
+        <div class="help-row"><span class="help-key">u</span><span class="help-desc">exit hoist</span></div>
+        <div class="help-row"><span class="help-key">, .</span><span class="help-desc">collapse / expand subtree</span></div>
+        <div class="help-row"><span class="help-key">t</span><span class="help-desc">collect by focused node's tag (cycle)</span></div>
+        <div class="help-row"><span class="help-key">T</span><span class="help-desc">collect via tag picker (all tags)</span></div>
+        <div class="help-row"><span class="help-key">p</span><span class="help-desc">promote ◇ to committed</span></div>
+        <div class="help-row"><span class="help-key">P</span><span class="help-desc">demote ● to ◇ (then x to remove)</span></div>
+        <div class="help-row"><span class="help-key">o</span><span class="help-desc">explode list/sections → ◇ handles</span></div>
+        <div class="help-row"><span class="help-key">x</span><span class="help-desc">discard ◇ ephemeral</span></div>
+        <div class="help-row"><span class="help-key">z</span><span class="help-desc">undo</span></div>
+        <div class="help-row"><span class="help-key">Z</span><span class="help-desc">redo</span></div>
+        <div class="help-row"><span class="help-key">Space</span><span class="help-desc">toggle AUGMENT</span></div>
+      </div>
+      <div>
+        <div class="help-col-head">DOC</div>
+        <div class="help-row"><span class="help-key">i</span><span class="help-desc">insert node into doc</span></div>
+        <div class="help-row"><span class="help-key">⌘↵</span><span class="help-desc">harvest chunk → bench</span></div>
+        <div class="help-row"><span class="help-key">← →</span><span class="help-desc">switch bench / doc</span></div>
+        <div class="help-row"><span class="help-key">Tab</span><span class="help-desc">toggle pane</span></div>
+        <div style="margin-top:8px" class="help-col-head">NAV</div>
+        <div class="help-row"><span class="help-key">1–9</span><span class="help-desc">jump to node</span></div>
+        <div class="help-row"><span class="help-key">?</span><span class="help-desc">toggle help &amp; settings</span></div>
+        <div style="margin-top:8px" class="help-col-head">SETTINGS</div>
+        <div class="help-row"><span class="help-key">w</span><span class="help-desc">swap doc / outline sides</span></div>
+      </div>
+      <div id="helpVerbs"></div>
+    </div>
+  </div>
+
+  <!-- Augment expand: slides up when entering AUGMENT verb-selection -->
+  <div class="aug-expand" id="augExpand">
+    <div class="aug-ctx-bar">
+      <span class="aug-badge">AUGMENT</span>
+      <span id="augSections" class="aug-sections"></span>
+      <span id="augCtx"></span>
+    </div>
+    <div class="aug-section" id="sugLabel">predicted</div>
+    <div class="aug-verbs" id="augSuggested"></div>
+    <div class="aug-section" id="libLabel">library</div>
+    <div class="aug-verbs" id="augLibrary"></div>
+  </div>
+
+  <div class="op-buffer" id="opBuffer">
+    <span class="op-sigil">›</span>
+    <div class="op-tokens" id="opTokens">
+      <span class="op-idle" id="idleHint">Space = AUGMENT · m = mark · h = hoist · ↑↓ navigate · ←→ switch panes · ? help</span>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.17/lib/codemirror.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/codemirror@5.65.17/mode/markdown/markdown.js"></script>
+<script>
+// ── data ──
+const NODES = [
+  { id: 'attention-paradox-root', label: 'The Attention Paradox — root thesis',                kind: 'root', status: 'committed', parent: null,
+    body: 'The tools we build to extend thought carry a hidden cost: they demand the same attention they promise to free. This is not an accident of poor design — it is structural.' },
+  { id: 'attention-cost-5f2a',    label: 'Tools demanding what they promised to free',          kind: 'note', status: 'committed', parent: 'attention-paradox-root', inDoc: true,
+    body: 'Every layer of abstraction is also a surface to maintain. The user now monitors the tool monitoring the thought.' },
+  { id: 'org-displaces-7b1c',     label: 'Organizing displaces thinking — substitution effect', kind: 'note', status: 'committed', parent: 'attention-paradox-root', inDoc: true,
+    body: 'Tagging a note feels like progress. Filing it feels like synthesis. Neither is. The work of arranging substitutes for the work of understanding.' },
+  { id: 'resolution-tool-down',   label: 'Knowing when to put the tool down',                  kind: 'note', status: 'committed', parent: 'attention-paradox-root',
+    body: 'The resolution isn\'t better tooling. It is developing the discipline to recognize when the tool has become the obstacle — and closing the tab.' },
+  { id: 'eph-a3f1',               label: 'Framing: Tool complexity as cognitive tax',           kind: 'fork', status: 'ephemeral', parent: 'attention-cost-5f2a' },
+  { id: 'eph-d4e7',               label: 'Framing: Attention as the actual currency of thought',kind: 'fork', status: 'ephemeral', parent: 'attention-cost-5f2a' },
+];
+
+let focusIdx  = 0;
+let marks     = new Set();
+let hoistRoot = null;
+let activePan = 'bench'; // 'bench' | 'doc'
+let collapsed = new Set(); // node ids whose subtree is folded in the outline (, collapse · . expand)
+let libFilter = null;    // active AUGMENT library section filter (section key) — 1-9 sets, 0/repeat clears
+let tagFilter = null;    // active tag-collect filter (string) — bench shows only nodes carrying this tag
+let tagPick   = false;   // true = 'T' tag-picker prompt open
+let tagBuf    = '';      // accumulating tag-picker text
+let augMode    = false;
+let helpOpen   = false;
+let panesSwapped = false;   // settings: doc / outline sides swapped (persisted in localStorage)
+let opVerb     = '';       // locked verb (post-completion)
+let opPrefix   = '';       // accumulating prefix (pre-lock)
+let verbLocked = false;    // true = verb confirmed, input goes to operand
+let opTail     = '';
+let augSel     = null;     // currently highlighted verb in panel
+let cmdMode    = false;    // true = ':' verb command line open (define name,shorthand · or fire bare name)
+let cmdBuf     = '';       // accumulating ':' command text
+let noteMode   = false;    // true = detail pane shows note-entry input
+let editMode   = false;    // true = detail pane shows edit inputs for focused node
+let docEditor  = null;     // CodeMirror instance
+
+let lastSuggest = [];
+const undoStack = [];
+const redoStack = [];
+const MAX_UNDO  = 60;
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// minimal markdown for node bodies — escape first, then **bold**, - bullets, and paragraphs. No raw HTML reaches the DOM.
+function mdLite(s) {
+  const lines = escHtml(s).split('\n');
+  let html = '', inList = false;
+  for (let line of lines) {
+    line = line.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    const m = line.match(/^\s*[-*]\s+(.*)/);
+    if (m) { if (!inList) { html += '<ul class="nd-ul">'; inList = true; } html += `<li>${m[1]}</li>`; }
+    else { if (inList) { html += '</ul>'; inList = false; } if (line.trim()) html += `<div class="nd-p">${line}</div>`; }
+  }
+  if (inList) html += '</ul>';
+  return html;
+}
+
+function snapshot() {
+  return { nodes: JSON.parse(JSON.stringify(NODES)), focusIdx, marks: new Set(marks) };
+}
+function pushUndo() {
+  undoStack.push(snapshot());
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  redoStack.length = 0;
+}
+function restoreSnapshot(s) {
+  NODES.splice(0, NODES.length, ...s.nodes);
+  focusIdx = Math.min(s.focusIdx, Math.max(0, visibleNodes().length - 1));
+  marks = s.marks;
+}
+function undo() {
+  if (!undoStack.length) { flash('nothing to undo'); return; }
+  redoStack.push(snapshot());
+  restoreSnapshot(undoStack.pop());
+  flash('undo');
+  renderBench(); renderDetail(); renderPanes(); renderOp();
+}
+function redo() {
+  if (!redoStack.length) { flash('nothing to redo'); return; }
+  undoStack.push(snapshot());
+  restoreSnapshot(redoStack.pop());
+  flash('redo');
+  renderBench(); renderDetail(); renderPanes(); renderOp();
+}
+
+// ── shorthand: first letter of up to 4 content words ──
+function shorthand(label) {
+  const stop = new Set(['a','an','the','of','to','in','for','on','and','or','but','is','it','its','as','at','by','with','that','this','from','not','be','are','was','has','had']);
+  const words = label.toLowerCase().replace(/[^a-z ]/g, '').split(/\s+/).filter(w => w.length > 1 && !stop.has(w));
+  return words.slice(0, 4).map(w => w[0]).join('') || label.slice(0, 4).toLowerCase();
+}
+
+// resolve a footnote ref (e.g. 'olp') to the bench node whose marker (shorthand of its label) matches
+function nodeByFootnote(ref) {
+  const r = ref.toLowerCase();
+  return NODES.find(n => shorthand(n.label).toLowerCase() === r) || null;
+}
+
+// split an elaboration tail into footnote-ref operand nodes + the remaining free-text steer
+function parseTail(tail) {
+  const refNodes = [...tail.matchAll(/\^([a-z0-9]+)/gi)].map(m => nodeByFootnote(m[1])).filter(Boolean);
+  const steer = tail.replace(/\^[a-z0-9]+/gi, ' ').replace(/\s+/g, ' ').trim();
+  return { refNodes, steer };
+}
+
+// ── tree helpers ──
+function childMap(nodes) {
+  const ids = new Set(nodes.map(n => n.id));
+  const map = {};
+  nodes.forEach(n => {
+    if (n.parent && ids.has(n.parent)) {
+      (map[n.parent] = map[n.parent] || []).push(n);
+    }
+  });
+  return map;
+}
+
+function dfsOrder(nodes) {
+  const cm = childMap(nodes);
+  const ids = new Set(nodes.map(n => n.id));
+  const out = [];
+  function walk(node, spine) {
+    const kids = cm[node.id] || [];
+    out.push({ node, spine, hasKids: kids.length > 0 });
+    if (collapsed.has(node.id)) return;   // folded — don't descend into the subtree
+    kids.forEach((k, i) => walk(k, [...spine, i < kids.length - 1]));
+  }
+  nodes.filter(n => !n.parent || !ids.has(n.parent)).forEach(n => walk(n, []));
+  return out;
+}
+
+function connectorStr(spine) {
+  if (!spine.length) return '';
+  const prefix = spine.slice(0, -1).map(more => more ? '│ ' : '  ').join('');
+  return prefix + (spine[spine.length - 1] ? '├─' : '└─');
+}
+
+// ── subtree helpers for move/nest ops ──
+function descendantIds(nodeId) {
+  const ids = new Set([nodeId]);
+  const q = [nodeId];
+  while (q.length) {
+    const id = q.shift();
+    NODES.filter(n => n.parent === id).forEach(n => { if (!ids.has(n.id)) { ids.add(n.id); q.push(n.id); } });
+  }
+  return ids;
+}
+
+function extractSubtree(nodeId) {
+  const ids = descendantIds(nodeId);
+  const sub = NODES.filter(n => ids.has(n.id));
+  for (let i = NODES.length - 1; i >= 0; i--) {
+    if (ids.has(NODES[i].id)) NODES.splice(i, 1);
+  }
+  return sub;
+}
+
+function insertAfterSubtree(sub, afterId) {
+  // find last index in NODES that belongs to afterId's subtree
+  const ids = descendantIds(afterId);
+  let at = NODES.findIndex(n => n.id === afterId);
+  for (let i = at + 1; i < NODES.length; i++) {
+    if (ids.has(NODES[i].id)) at = i; else break;
+  }
+  NODES.splice(at + 1, 0, ...sub);
+}
+
+function insertBeforeNode(sub, beforeId) {
+  const idx = NODES.findIndex(n => n.id === beforeId);
+  NODES.splice(idx >= 0 ? idx : NODES.length, 0, ...sub);
+}
+
+// place node(s) as the FIRST child of parentId — right after the parent in NODES, so they get the
+// lowest index among siblings and dfsOrder renders them at the top of the child list (newest on top).
+function insertAsFirstChild(parentId, ...nodes) {
+  const pi = parentId ? NODES.findIndex(n => n.id === parentId) : -1;
+  if (pi < 0) NODES.push(...nodes); else NODES.splice(pi + 1, 0, ...nodes);
+}
+
+function refocus(nodeId) {
+  const newVis = visibleNodes();
+  const idx = newVis.findIndex(v => v.node?.id === nodeId);
+  if (idx >= 0) focusIdx = idx;
+}
+
+// every tag in the workspace, most-used first — shorthand the model reuses and the picker offers
+function collectTags() {
+  const freq = {};
+  NODES.forEach(n => (n.tags || []).forEach(t => { freq[t] = (freq[t] || 0) + 1; }));
+  return Object.keys(freq).sort((a, b) => freq[b] - freq[a] || a.localeCompare(b));
+}
+function tagCount(tag) { return NODES.filter(n => (n.tags || []).includes(tag)).length; }
+
+// ── visible nodes (DFS order, respects tag-filter then hoist) ──
+function visibleNodes() {
+  // tag-collect view: every node carrying the tag, flat across the tree (overrides hoist)
+  if (tagFilter) return dfsOrder(NODES.filter(n => (n.tags || []).includes(tagFilter)));
+  let pool = NODES;
+  if (hoistRoot) {
+    const inSub = id => {
+      let n = NODES.find(x => x.id === id);
+      while (n) { if (n.id === hoistRoot) return true; n = NODES.find(x => x.id === n.parent); }
+      return false;
+    };
+    pool = NODES.filter(n => n.id === hoistRoot || inSub(n.id));
+  }
+  return dfsOrder(pool);
+}
+
+// ── render bench ──
+function renderBench() {
+  const vis = visibleNodes();
+  const focusedFrom = new Set(vis[focusIdx]?.node?.from || []);   // immediate predecessors of the focused node → yellow lineage dot
+  const list = document.getElementById('nodeList');
+  list.innerHTML = '';
+  vis.forEach(({node, spine, hasKids}, i) => {
+    const el = document.createElement('div');
+    el.className = 'bn' + (i === focusIdx ? ' focused' : '') + (node.status === 'pending' ? ' bn-pulse' : '');
+    el.dataset.idx = i;
+
+    const isMarked = marks.has(node.id);
+    const isPred   = focusedFrom.has(node.id);
+    const isPending = node.status === 'pending';
+    const isEph    = node.status === 'ephemeral' || isPending;
+    const conn     = connectorStr(spine);
+
+    const wc = !isEph && node.body
+      ? node.body.trim().split(/\s+/).length
+      : null;
+    el.innerHTML = `
+      <span class="bn-num">${i + 1}</span>
+      ${conn ? `<span class="bn-connector">${conn}</span>` : ''}
+      <span class="bn-bullet ${isMarked ? 'bm' : isEph ? 'be' : 'bc'}">${isMarked ? '@' : isEph ? '◇' : '●'}</span>
+      ${isPred ? '<span class="bn-pred" title="immediate predecessor of the focused node — lineage">●</span>' : ''}
+      ${hasKids ? `<span class="bn-fold">${collapsed.has(node.id) ? `▸${descendantIds(node.id).size}` : '▾'}</span>` : ''}
+      <span class="bn-label${isEph ? ' eph' : ''}">${isPending && node.startedAt ? `[${node.kind}] working… ${Math.round((Date.now() - node.startedAt) / 1000)}s${node.streamedChars ? ` · ${node.streamedChars}c` : ''}` : escHtml(node.label)}</span>
+      ${wc !== null ? `<span class="bn-wc">${wc}w</span>` : ''}
+      <div class="bn-tags">
+        ${isMarked ? '<span class="tag t-mark">@mark</span>' : ''}
+        ${isEph    ? '<span class="tag t-eph">eph</span>' : ''}
+        <span class="tag t-${node.kind}">${node.kind}</span>
+        ${node.inDoc ? '<span class="tag t-doc">in-doc</span>' : ''}
+      </div>`;
+    list.appendChild(el);
+  });
+
+  // trail bar — shared by hoist + tag-collect; each mode owns ALL its labels (no leakage between them)
+  const trail = document.getElementById('hoistTrail');
+  const setTrail = (icon, crumb, suffix, hint) => {
+    trail.classList.remove('hidden');
+    document.getElementById('trailIcon').textContent = icon;
+    document.getElementById('hoistCrumb').textContent = crumb;
+    document.getElementById('trailSuffix').textContent = suffix;
+    document.getElementById('trailHint').textContent = hint;
+  };
+  if (tagFilter)      setTrail('#', `${tagFilter} · ${tagCount(tagFilter)} node${tagCount(tagFilter) === 1 ? '' : 's'}`, '', 't / T cycle · Esc clear');
+  else if (hoistRoot) setTrail('↑', hoistRoot, '/subtree', 'u = exit hoist');
+  else                trail.classList.add('hidden');
+
+  // stats
+  const committed = NODES.filter(n => n.status === 'committed').length;
+  const eph = NODES.filter(n => n.status === 'ephemeral').length;
+  document.getElementById('benchStats').textContent = `${committed} committed · ${eph} ephemeral`;
+}
+
+// ── render marks ──
+function renderMarks() {
+  const el = document.getElementById('markBadges');
+  if (marks.size === 0) { el.innerHTML = '<span style="color:#1a1e38">none</span>'; return; }
+  el.innerHTML = [...marks].map(id => `<span class="mark-badge">${id.slice(0,12)}</span>`).join('');
+}
+
+// ── verbs ──
+// autoFire: fires immediately on selection, no operand phase
+// minMarks: 2 = requires 2+ marks; 0 = works on node or marks
+// operandHint: shown in op buffer when waiting for explicit input
+const VERB_DESC = {
+  // ── multi-node (2+ marks) ──
+  adj:      { label: 'adjudicate', action: 'name the buried crux',          minMarks: 2, autoFire: true  },
+  syn:      { label: 'synthesize', action: 'bridge across the marks',        minMarks: 2, autoFire: true  },
+  ctr:      { label: 'contrast',   action: 'name the key differences',       minMarks: 2, autoFire: true  },
+  stc:      { label: 'stitch',     action: 'transitions between fragments (reading order)', minMarks: 2, autoFire: true  },
+  // ── single node ──
+  fork:     { label: 'fork',       action: 'branch into framings',           minMarks: 0, autoFire: true  },
+  dst:      { label: 'distill',    action: 'compress to load-bearing core',  minMarks: 0, autoFire: true  },
+  dcp:      { label: 'decompose',  action: 'break into constituent claims',  minMarks: 0, autoFire: true  },
+  gap:      { label: 'gap',        action: 'surface what is missing',        minMarks: 0, autoFire: true  },
+  asm:      { label: 'assume',     action: 'expose hidden assumptions',      minMarks: 0, autoFire: true  },
+  opp:      { label: 'oppose',     action: 'strongest objection',            minMarks: 0, autoFire: true  },
+  ext:      { label: 'extend',     action: 'push the idea further',          minMarks: 0, autoFire: true  },
+  inv:      { label: 'invert',     action: 'argue the exact opposite',       minMarks: 0, autoFire: true  },
+  meta:     { label: 'meta',       action: 'what is this node actually saying?', minMarks: 0, autoFire: true  },
+  pre:      { label: 'premortem',  action: 'assume it failed, surface risks',minMarks: 0, autoFire: true  },
+  steel:    { label: 'steelman',   action: 'strongest version of the claim', minMarks: 0, autoFire: true  },
+  cast:     { label: 'cast',       action: 'diverge into N angles',          minMarks: 0, autoFire: false, operandHint: 'N (2–5)' },
+  // ── inquiry (interrogative — questions you answer by authoring a child; chains auto-queue via suggest) ──
+  clr:      { label: 'clarify',    action: 'force a definition',             minMarks: 0, autoFire: true  },
+  grd:      { label: 'ground',     action: 'what evidence it rests on',      minMarks: 0, autoFire: true  },
+  tst:      { label: 'test',       action: 'the counterexample that breaks it', minMarks: 0, autoFire: true  },
+  trc:      { label: 'trace',      action: 'where the belief came from',     minMarks: 0, autoFire: true  },
+  stk:      { label: 'stake',      action: 'what you want / what is at risk', minMarks: 0, autoFire: true  },
+  fol:      { label: 'follow',     action: 'what follows if it holds',       minMarks: 0, autoFire: true  },
+  // lands as an ephemeral child proposal under the source; disposed of like any other (p / discard)
+  elb:      { label: 'elaborate',  action: 'expand this node',                minMarks: 0, autoFire: true  },
+  eg:       { label: 'examples',   action: 'ground in N concrete examples',   minMarks: 0, autoFire: false, operandHint: 'N (0–9)', minCount: 0, maxCount: 9, countDefault: 0 },
+};
+
+function contextualVerbs() {
+  const hasMark2 = marks.size >= 2;
+  const hasFocus = !!visibleNodes()[focusIdx]?.node;
+  return Object.entries(VERB_DESC).filter(([, vd]) => {
+    if (vd.minMarks >= 2) return hasMark2;
+    return hasMark2 || hasFocus;
+  });
+}
+
+// a lastSuggest entry carries the verb's LABEL ('distill'); map it back to its shorthand ('dst')
+function suggestShorthand(s) {
+  return Object.keys(VERB_DESC).find(k => VERB_DESC[k].label === s.verb) || s.verb;
+}
+
+// the verb library, grouped by what the verb DOES — the canonical order + the 1-9 filter sections.
+// (custom :-defined verbs are appended as a trailing 'custom' section at runtime.)
+const VERB_SECTIONS = [
+  { key: 'combine',  label: 'Combine',  verbs: ['adj', 'syn', 'ctr', 'stc'] },
+  { key: 'diverge',  label: 'Diverge',  verbs: ['fork', 'cast', 'inv', 'ext'] },
+  { key: 'reduce',   label: 'Reduce',   verbs: ['dst', 'dcp', 'meta'] },
+  { key: 'critique', label: 'Critique', verbs: ['opp', 'pre', 'steel', 'gap', 'asm'] },
+  { key: 'inquire',  label: 'Inquire',  verbs: ['clr', 'grd', 'tst', 'trc', 'stk', 'fol'] },
+  { key: 'expand',   label: 'Expand',   verbs: ['elb', 'eg'] },
+];
+const sectionByNum = n => (n >= 1 && n <= VERB_SECTIONS.length) ? VERB_SECTIONS[n - 1].key
+  : (n === VERB_SECTIONS.length + 1 ? 'custom' : null);   // last number = Custom
+
+// library shorthands in SECTION order (canonical), filtered to context + (optionally) to libFilter.
+// this is the single ordering the panel renders AND the keyboard navigates, so the two never diverge.
+function orderedLibrary() {
+  const ctxValid = new Set(contextualVerbs().map(([v]) => v));
+  const out = [];
+  const wantSection = key => !libFilter || libFilter === key;
+  VERB_SECTIONS.forEach(s => { if (wantSection(s.key)) s.verbs.forEach(v => { if (ctxValid.has(v) && !out.includes(v)) out.push(v); }); });
+  if (wantSection('custom')) contextualVerbs().forEach(([v, vd]) => { if (vd.custom && !out.includes(v)) out.push(v); });
+  return out;
+}
+
+// the ONE selection order both the keyboard cursor and the panel use:
+// model-predicted verbs first (the contextual offers), then the section-ordered library, deduped.
+function paletteOrder() {
+  const lib = orderedLibrary();
+  const libSet = new Set(lib);
+  const predicted = [...new Set(lastSuggest.map(suggestShorthand).filter(v => libSet.has(v)))];
+  const seen = new Set(predicted);
+  return [...predicted, ...lib.filter(v => !seen.has(v))];
+}
+
+// the predicted shorthands the palette leads with — drawn from the SAME (section-filtered) set paletteOrder uses,
+// so the rendered predicted rows are exactly the predicted verbs the cursor can reach.
+function predictedShorthands() {
+  const libSet = new Set(orderedLibrary());
+  return [...new Set(lastSuggest.map(suggestShorthand).filter(v => libSet.has(v)))];
+}
+
+function renderOffers() {
+  const ctx = new Set(contextualVerbs().map(([v]) => v));
+  document.querySelectorAll('.op-offer').forEach(el => {
+    const on = ctx.has(el.dataset.verb);
+    el.className = 'op-offer' + (on ? ' lit' : '');
+  });
+}
+
+// ── render operator buffer ──
+function renderOp() {
+  const tokensEl = document.getElementById('opTokens');
+  // all contextual key-hints land in one consistent right-aligned slot (.op-hint pushes right)
+  const hint = txt => `<span class="op-hint">${txt}</span>`;
+
+  if (tagPick) {
+    const matches = collectTags().filter(t => !tagBuf || t.startsWith(tagBuf));
+    const chips = matches.length
+      ? matches.map((t, i) => `<span class="tag t-tag${i === 0 ? ' active' : ''}">#${escHtml(t)} ${tagCount(t)}</span>`).join(' ')
+      : '<span class="op-idle">no match</span>';
+    tokensEl.innerHTML = `<span class="mode-pill mode-aug">TAG</span> <span class="tok-verb">#</span>${escHtml(tagBuf)}<span class="tok-cursor"></span> ${chips}${hint('↵ collect · Esc cancel')}`;
+    return;
+  }
+
+  if (!augMode) {
+    const mode = marks.size > 0 ? `<span class="mode-pill mode-aug" style="font-size:10px;padding:1px 8px">@ ${marks.size}</span>` : '<span class="mode-pill mode-human">HUMAN</span>';
+    tokensEl.innerHTML = `${mode}${hint('Space AUGMENT · m mark · t/T collect · ↑↓ nav · ? help')}`;
+    return;
+  }
+
+  if (cmdMode) {
+    tokensEl.innerHTML = `<span class="mode-pill mode-aug">AUGMENT</span> <span class="tok-verb">:</span> ${escHtml(cmdBuf)}<span class="tok-cursor"></span>${hint('name, short, action → define · bare name → fire · Esc')}`;
+    return;
+  }
+
+  let html = '<span class="mode-pill mode-aug">AUGMENT</span> ';
+
+  if (verbLocked) {
+    const vd = VERB_DESC[opVerb];
+    html += `<span class="tok-verb">${opVerb}</span><span class="tok-sep"> </span>`;
+    if (vd?.operandHint) {
+      html += `<span class="tok-op">${opTail || vd.operandHint}</span><span class="tok-cursor"></span>`;
+      html += hint('↵ run · Bksp re-pick');
+    } else {
+      if (opTail) html += `<span class="tok-op">${escHtml(opTail)}</span>`;
+      html += `<span class="tok-cursor"></span>`;
+      html += hint('↵ run · type to steer · ^ref footnote · Bksp re-pick');
+    }
+  } else {
+    const ctx = contextualVerbs();
+    html += `<span class="op-idle" style="color:#2838a0">${opPrefix || '›'} </span>`;
+    ctx.forEach(([v]) => {
+      const dim = opPrefix && !v.startsWith(opPrefix);
+      html += `<span class="tok-op" style="margin-right:3px;${dim ? 'opacity:0.2' : ''}">${v}</span>`;
+    });
+    html += '<span class="tok-cursor"></span>';
+    html += hint(`↵ fire · ⇥ steer · 1-9 ${libFilter ? 'filtered·0 clears' : 'section'} · : define`);
+  }
+  tokensEl.innerHTML = html;
+}
+
+// ── augment expand panel ──
+function renderModal() {
+  const panel = document.getElementById('augExpand');
+  const showPanel = augMode && !verbLocked;
+  panel.classList.toggle('open', showPanel);
+  if (!showPanel) return;
+
+  const vis = visibleNodes();
+  const focused = vis[focusIdx]?.node;
+
+  const ctxEl = document.getElementById('augCtx');
+  if (marks.size >= 2) {
+    ctxEl.innerHTML = `<span class="ref">@ ${marks.size} marked</span> — ${[...marks].map(id => id.slice(0,14)).join(', ')}`;
+  } else if (focused) {
+    ctxEl.innerHTML = `<span class="ref">${focused.id}</span>`;
+  } else {
+    ctxEl.textContent = 'nothing selected';
+  }
+
+  const ctxValid = new Set(contextualVerbs().map(([v]) => v));
+  const predicted = predictedShorthands();   // context-valid + deduped — exactly what paletteOrder() leads with
+  const predictedSet = new Set(predicted);
+  const whyOf = {};
+  lastSuggest.forEach(s => { const v = suggestShorthand(s); if (s.why && !(v in whyOf)) whyOf[v] = s.why; });
+
+  // shared row classing — augSel highlight + opPrefix dim/match, identical for predicted and library rows
+  function rowCls(v) {
+    let cls = 'aug-verb-row';
+    if (opPrefix && !v.startsWith(opPrefix)) cls += ' dim';
+    if (v === augSel) cls += ' selected';
+    else if (opPrefix && v.startsWith(opPrefix)) cls += ' match';
+    return cls;
+  }
+  // ONE row renderer keyed by shorthand — the panel can only render verbs that exist in paletteOrder(),
+  // so render-order === nav-order by construction (no second divergent derivation).
+  function verbRow(v) {
+    const vd = VERB_DESC[v];
+    const extra = vd?.operandHint ? ` · <span style="color:#2a3858">${vd.operandHint}</span>` : '';
+    const why   = whyOf[v] ? ` · <span style="color:#2a3858">${escHtml(whyOf[v])}</span>` : '';
+    const desc  = vd ? `<b>${vd.label}</b> · ${vd.action}${extra}` : escHtml(v);
+    return `<div class="${rowCls(v)}"><div class="aug-key">${v}</div><div class="aug-verb-desc">${desc}${why}</div></div>`;
+  }
+
+  const sugEl   = document.getElementById('augSuggested');
+  const libEl   = document.getElementById('augLibrary');
+  const sugLabel = document.getElementById('sugLabel');
+  const libLabel = document.getElementById('libLabel');
+
+  // predicted section (model offers) leads, when present
+  sugLabel.style.display = predicted.length ? '' : 'none';
+  sugLabel.textContent = 'predicted · ' + (marks.size >= 2 ? 'marks' : 'fits this node');
+  sugEl.innerHTML = predicted.map(verbRow).join('');
+
+  // category legend at the TOP (next to AUGMENT) — numbers + names; active highlighted, empty dimmed.
+  const customVerbs = contextualVerbs().filter(([, vd]) => vd.custom).map(([v]) => v);
+  const legendSecs = [...VERB_SECTIONS];
+  if (customVerbs.length) legendSecs.push({ key: 'custom', label: 'Custom', verbs: null });
+  document.getElementById('augSections').innerHTML = legendSecs.map((s, idx) => {
+    const count = s.verbs ? s.verbs.filter(v => ctxValid.has(v)).length : customVerbs.length;
+    const cls = 'secleg' + (libFilter === s.key ? ' active' : '') + (count ? '' : ' empty');
+    return `<span class="${cls}">${idx + 1} ${s.label}</span>`;
+  }).join('');
+
+  // library — FLAT list (categories live in the top legend now); section order, filtered by libFilter, predicted removed
+  const libVerbs = orderedLibrary().filter(v => !predictedSet.has(v));
+  libLabel.style.display = '';
+  libLabel.textContent = libFilter ? `library · ${(legendSecs.find(s => s.key === libFilter) || {}).label || ''}` : 'library';
+  libEl.innerHTML = libVerbs.map(verbRow).join('') || '<span style="padding:4px 14px;opacity:.45;font-size:11px">nothing here — 0 to clear</span>';
+}
+
+// ── node detail / marks ──
+function renderDetail() {
+  const el = document.getElementById('nodeDetail');
+
+  if (marks.size > 0 && !noteMode && !editMode) {
+    const nodes = [...marks].map(id => NODES.find(n => n.id === id)).filter(Boolean);
+    el.innerHTML = `
+      <div class="nd-chips">
+        <span class="nd-chip marked">@ ${marks.size} marked</span>
+        <span class="nd-id-slug">Space = AUGMENT · 0 = clear</span>
+      </div>
+      ${nodes.map(n => `<div class="nd-label" style="font-size:11px;margin-bottom:3px">${escHtml(n.label)}</div>`).join('')}`;
+    return;
+  }
+
+  const vis = visibleNodes();
+  const n = vis[focusIdx]?.node;
+
+  // always dismiss overlay if noteMode is off
+  const overlay = document.getElementById('noteOverlay');
+
+  if (noteMode) {
+    if (!n) { noteMode = false; overlay.classList.add('hidden'); }
+    else {
+      overlay.classList.remove('hidden');
+      overlay.innerHTML = `
+        <div class="nd-chips"><span class="nd-chip" style="color:#2848a8;border-color:#1a2c60">n · note on ${escHtml(n.label.slice(0,30))}</span></div>
+        <input id="noteInput" class="note-input" type="text" placeholder="note label…" autocomplete="off" />
+        <div class="nd-hint" style="margin-top:5px;font-size:10px;color:#2a3858">Enter = save · Esc = cancel</div>`;
+      const inp = document.getElementById('noteInput');
+      inp.focus();
+      inp.addEventListener('keydown', ev => {
+        ev.stopPropagation();
+        if (ev.key === 'Escape') { noteMode = false; overlay.classList.add('hidden'); renderDetail(); }
+        else if (ev.key === 'Enter') {
+          const label = inp.value.trim();
+          if (label) {
+            pushUndo();
+            const id = 'note-' + Math.random().toString(36).slice(2, 8);
+            NODES.push({ id, label, kind: 'note', status: 'committed', parent: n.id, body: '' });
+            flash(`note: ${label.slice(0, 30)}`);
+          }
+          noteMode = false;
+          overlay.classList.add('hidden');
+          renderBench(); renderDetail();
+        }
+      });
+      // fall through — render detail content behind overlay
+    }
+  } else {
+    overlay.classList.add('hidden');
+  }
+
+  if (editMode) {
+    if (!n) { editMode = false; }
+    else {
+      el.innerHTML = `
+        <div class="nd-chips"><span class="nd-chip" style="color:#4060a8;border-color:#2a3c80">e · editing ${escHtml(n.kind)}</span></div>
+        <input id="editLabel" class="note-input" style="margin-bottom:6px" value="${escHtml(n.label)}" autocomplete="off" />
+        <textarea id="editBody" class="note-input" rows="3" placeholder="body text…" style="min-height:54px">${escHtml(n.body || '')}</textarea>
+        <input id="editTags" class="note-input" style="margin-top:6px" value="${escHtml((n.tags || []).map(t => '#' + t).join(' '))}" placeholder="#tag-name #another" autocomplete="off" />
+        <div class="nd-hint">⌘Enter = save · Tab = next field · Esc = cancel · tags: #name, space-separated</div>`;
+      const labelEl = document.getElementById('editLabel');
+      const bodyEl  = document.getElementById('editBody');
+      const tagsEl  = document.getElementById('editTags');
+      const fields  = [labelEl, bodyEl, tagsEl];
+      const autosize = () => { bodyEl.style.height = 'auto'; bodyEl.style.height = bodyEl.scrollHeight + 'px'; };
+      bodyEl.addEventListener('input', autosize);
+      autosize();
+      const save = () => {
+        pushUndo();   // label/body/tags edits are all reversible with z (guards against accidental tag wipes)
+        const lv = labelEl.value.trim();
+        if (lv) n.label = lv;
+        n.body = bodyEl.value;
+        // parse #tag-name tokens (space/comma-sep); strip '#', clean; reject hyphen-only / unicode-fragment junk
+        n.tags = [...new Set(tagsEl.value.split(/[\s,]+/)
+          .map(t => t.replace(/^#/, '').toLowerCase().replace(/[^a-z0-9-]/g, ''))
+          .filter(t => /[a-z0-9]/.test(t)))].slice(0, 8);
+        editMode = false;
+        flash('saved');
+        renderBench(); renderDetail();
+      };
+      fields.forEach(inp => inp.addEventListener('keydown', ev => {
+        ev.stopPropagation();
+        if (ev.key === 'Escape') { editMode = false; renderDetail(); }
+        else if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { save(); }
+        else if (ev.key === 'Tab') {
+          ev.preventDefault();
+          const i = fields.indexOf(inp);
+          fields[(i + (ev.shiftKey ? fields.length - 1 : 1)) % fields.length].focus();
+        }
+      }));
+      labelEl.focus();
+      labelEl.select();
+      return;
+    }
+  }
+
+  if (!n) {
+    el.innerHTML = '<span class="nd-empty">navigate bench to see node detail</span>';
+    return;
+  }
+
+  const wc        = n.body ? n.body.trim().split(/\s+/).length : null;
+  const parentNode = n.parent ? NODES.find(x => x.id === n.parent) : null;
+  const children  = NODES.filter(x => x.parent === n.id);
+  const siblings  = parentNode ? NODES.filter(x => x.parent === n.parent && x.id !== n.id) : [];
+
+  el.innerHTML = `
+    <div class="nd-chips">
+      <span class="nd-chip">${escHtml(n.kind)}</span>
+      ${n.status === 'ephemeral' ? '<span class="nd-chip eph">◇ ephemeral</span>' : ''}
+      ${n.inDoc ? '<span class="nd-chip indoc">in-doc</span>' : ''}
+      ${marks.has(n.id) ? '<span class="nd-chip marked">marked</span>' : ''}
+      ${(n.tags || []).map(t => `<span class="tag t-tag${t === tagFilter ? ' active' : ''}">#${escHtml(t)}</span>`).join('')}
+      <span class="nd-id-slug">${escHtml(n.id)}</span>
+    </div>
+    ${parentNode ? `<div class="nd-parent-line">↑ <span>${escHtml(parentNode.label)}</span></div>` : ''}
+    <div class="nd-label">${escHtml(n.label)}</div>
+    ${n.body ? `<div class="nd-body">${mdLite(n.body)}</div>` : ''}
+    <div class="nd-meta">
+      ${wc ? `<span class="nd-wc">${wc}w</span>` : ''}
+      ${children.length ? `<span>${children.length} child${children.length > 1 ? 'ren' : ''}</span>` : ''}
+      ${siblings.length ? `<span style="color:#1e2838">${siblings.length} sibling${siblings.length > 1 ? 's' : ''}</span>` : ''}
+    </div>
+    <div class="nd-hint">e = edit · n = add note · i = insert into doc</div>`;
+}
+
+// ── pane focus ──
+function renderPanes() {
+  document.getElementById('docTitle').className   = 'pane-title' + (activePan === 'doc'   ? ' active-pane' : '');
+  document.getElementById('benchTitle').className = 'pane-title' + (activePan === 'bench' ? ' active-pane' : '');
+}
+
+// settings: reflect panesSwapped onto the layout (the .swapped class flips .split to row-reverse)
+function applyPanesSwap() {
+  document.querySelector('.split').classList.toggle('swapped', panesSwapped);
+}
+
+// ── flash ──
+let flashTimerBench, flashTimerDoc;
+function flash(msg, ctx = 'bench') {
+  const id = ctx === 'doc' ? 'flashDoc' : 'flashBench';
+  const el = document.getElementById(id);
+  if (ctx === 'bench') {
+    const detail = document.getElementById('nodeDetail');
+    el.style.bottom = (detail.offsetHeight + 6) + 'px';
+  }
+  el.textContent = msg;
+  el.classList.add('show');
+  if (ctx === 'doc') {
+    clearTimeout(flashTimerDoc);
+    flashTimerDoc = setTimeout(() => el.classList.remove('show'), 1800);
+  } else {
+    clearTimeout(flashTimerBench);
+    flashTimerBench = setTimeout(() => el.classList.remove('show'), 1800);
+  }
+}
+
+// ── exec verb (real async LLM) ──
+const jobs = new Map();   // pendingId → AbortController — lets `x` cancel an in-flight verb
+async function execVerb(verb, operand, elaboration = '', refNodes = null) {
+  pushUndo();
+  const vis = visibleNodes();
+  const focusedNode = vis[focusIdx]?.node;
+
+  let inputNodes = (refNodes && refNodes.length)
+    ? refNodes
+    : operand === '@'
+      ? [...marks].map(id => NODES.find(n => n.id === id)).filter(Boolean)
+      : focusedNode ? [focusedNode] : [];
+
+  // stitch weaves the connective tissue BETWEEN fragments — order matters, so sort marked operands
+  // by spatial (DFS) position regardless of the order they were marked in.
+  if (verb === 'stc' && operand === '@' && inputNodes.length > 1) {
+    const ord = new Map(vis.map((v, i) => [v.node.id, i]));
+    inputNodes = [...inputNodes].sort((a, b) => (ord.get(a.id) ?? 0) - (ord.get(b.id) ?? 0));
+  }
+
+  if (!inputNodes.length) { flash('nothing to operate on'); return; }
+
+  const inputs  = inputNodes.map(n => n.label + (n.body ? '\n\n' + n.body : ''));
+  const steer   = (elaboration || '').trim();   // sent on a dedicated channel — NOT pushed into inputs (would mis-frame as a branch)
+  const parentId = (inputNodes[0] || focusedNode)?.id || null;
+  const fromIds  = inputNodes.length >= 2 ? inputNodes.map(n => n.id) : null;   // lineage: record operands only when 2+ marks made this node
+  const verbName = VERB_DESC[verb]?.label || verb;
+
+  const pendingId = 'eph-' + Math.random().toString(36).slice(2, 7);
+  const t0 = Date.now();
+  const ac = new AbortController(); jobs.set(pendingId, ac);   // x can abort this in-flight job
+  insertAsFirstChild(parentId, { id: pendingId, label: `[${verb}] …`, kind: verb, status: 'pending', parent: parentId, body: '', startedAt: t0 });
+  ensurePendingTicker();
+
+  marks.clear();
+  resetAug();
+  renderBench(); renderDetail(); renderPanes(); renderOp();
+
+  try {
+    const data = await streamStructure({ verb: verbName, inputs, knownTags: collectTags(), steer }, delta => {
+      // don't display raw JSON tokens — just track bytes flowing as a live "it's working" signal (shown by the counter)
+      const p = NODES.find(n => n.id === pendingId);
+      if (p) p.streamedChars = (p.streamedChars || 0) + delta.length;
+    }, ac.signal);
+    lastSuggest = Array.isArray(data.suggest) ? data.suggest : [];
+    const tags = Array.isArray(data.tags) ? data.tags : [];
+
+    const pending = NODES.find(n => n.id === pendingId);
+    if (data.results && data.results.length) {
+      // replace the pending node IN PLACE with the N results — keeps the first-child slot, in order
+      const resultNodes = data.results.map(label => ({ id: 'eph-' + Math.random().toString(36).slice(2,7), label: String(label), kind: verb, status: 'ephemeral', parent: parentId, body: '', tags: [...tags], from: fromIds }));
+      const pi = pending ? NODES.indexOf(pending) : -1;
+      if (pi >= 0) NODES.splice(pi, 1, ...resultNodes); else NODES.push(...resultNodes);
+    } else if (verb === 'elb') {
+      // land as an elaboration ◇ child under the source; disposed of like any other proposal
+      if (pending) {
+        pending.status = 'ephemeral';
+        pending.kind   = 'elaborate';
+        pending.label  = data.short || '↳ elaboration';
+        pending.body   = (data.sections?.[0]?.content) || data.short || '';
+        pending.tags   = tags;
+        pending.from   = fromIds;
+      }
+    } else {
+      if (pending) {
+        pending.status = 'ephemeral';
+        pending.label  = data.short || `[${verb}] result`;
+        pending.body   = (data.sections || []).map(s => `**${s.label}**\n${s.content}`).join('\n\n');
+        pending.sections = data.sections || [];  // keep structured parts so `o` can explode them into handles (body stays the truth)
+        pending.tags   = tags;
+        pending.from   = fromIds;
+      }
+    }
+    flash(`${verb} → ◇ ${Math.round((Date.now() - t0) / 1000)}s`);
+  } catch (err) {
+    if (ac.signal.aborted) return;   // `x` cancelled — pending node already removed by the handler; finally clears the map
+    const raw = String(err.message || err);
+    const friendly = /limit|overloaded|rate/i.test(raw) ? 'session limit — try again shortly' : raw;
+    const pending = NODES.find(n => n.id === pendingId);
+    if (pending) { pending.status = 'ephemeral'; pending.label = `[${verb}] error`; pending.body = friendly; }
+    flash(`${verb} failed: ${friendly}`);
+  } finally {
+    jobs.delete(pendingId);
+  }
+
+  // if the user re-opened an AUGMENT palette while this ran, re-sync it to the new lastSuggest ordering
+  if (augMode && !verbLocked) augSel = paletteOrder().filter(v => !opPrefix || v.startsWith(opPrefix))[0] || augSel;
+  renderBench(); renderDetail(); renderPanes(); renderOp(); renderModal();
+}
+
+function resetAug() {
+  augMode = false; opVerb = ''; opPrefix = ''; verbLocked = false; opTail = ''; augSel = null; libFilter = null;
+}
+
+// ── pending ticker ── re-render the bench each second while any verb is in flight, so the elapsed counter ticks; self-stops when none remain
+let pendingTicker = null;
+function ensurePendingTicker() {
+  if (pendingTicker) return;
+  pendingTicker = setInterval(() => {
+    if (NODES.some(n => n.status === 'pending')) { renderBench(); }
+    else { clearInterval(pendingTicker); pendingTicker = null; }
+  }, 1000);
+}
+
+// ── streaming ── coalesce per-token re-renders to frame rate so live deltas don't thrash the DOM
+let _streamRAF = null;
+function streamRender() {
+  if (_streamRAF) return;
+  _streamRAF = requestAnimationFrame(() => { _streamRAF = null; renderBench(); renderDetail(); });
+}
+
+// explode a list/sections result into ephemeral item-handles — a one-shot projection over the body, which stays the truth.
+// repeatable: re-exploding re-summons handles you discarded (body never changed). discard a handle = lose handle, keep line. promote = lift a working copy.
+function explodeList(node) {
+  if (!node) { flash('o: focus a node to explode'); return; }
+  let items = [];
+  if (Array.isArray(node.sections) && node.sections.length) {
+    items = node.sections.map(s => ({ label: s.label || (s.content || '').slice(0, 60), body: s.content || '' }));
+  } else {
+    items = (node.body || '').split('\n')
+      .map(l => l.match(/^\s*[-*]\s+(.*)/)?.[1])
+      .filter(Boolean)
+      .map(t => ({ label: t.slice(0, 80), body: '' }));
+  }
+  if (!items.length) { flash('no list to explode here'); return; }
+  pushUndo();
+  let added = 0;
+  for (const it of items) {
+    const dupe = NODES.some(n => n.parent === node.id && n.kind === 'item' && n.status === 'ephemeral' && n.label === it.label);
+    if (dupe) continue;
+    NODES.push({ id: 'eph-' + Math.random().toString(36).slice(2, 7), label: it.label, body: it.body, kind: 'item', status: 'ephemeral', parent: node.id });
+    added++;
+  }
+  flash(added ? `exploded → ${added} ◇ handle${added > 1 ? 's' : ''}` : 'already exploded — handles present');
+}
+
+// report a disposition (kept / discarded) to the harvest log — fire-and-forget, never blocks the UI.
+// normalize mnemonic→full name so dispositions key the same as fires (which log the name).
+function reportUsage(verb, event) {
+  if (!verb || !event) return;
+  const name = VERB_DESC[verb]?.label || verb;
+  fetch('/usage', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ verb: name, event }) }).catch(() => {});
+}
+
+// POST /structure/stream and consume Server-Sent Events; onDelta(text) per token; resolves to the final proposal.
+// Falls back to non-streaming /structure if the stream endpoint is unavailable.
+async function streamStructure(payload, onDelta, signal) {
+  let res;
+  try {
+    res = await fetch('/structure/stream', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal });
+  } catch (e) { if (e.name === 'AbortError') throw e; res = null; }
+  if (!res || !res.ok || !res.body) {
+    const r = await fetch('/structure', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal });
+    if (!r.ok) { const e = await r.json().catch(() => ({ error: r.statusText })); const err = new Error(e.error || r.statusText); err.status = r.status; throw err; }
+    return await r.json();
+  }
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = '', final = null, errObj = null;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, i); buf = buf.slice(i + 2);
+      const ev = (block.match(/event: (.*)/) || [])[1];
+      const dm = block.match(/data: ([\s\S]*)/); if (!dm) continue;
+      if (ev === 'delta') onDelta(JSON.parse(dm[1]));
+      else if (ev === 'done') final = JSON.parse(dm[1]);
+      else if (ev === 'error') errObj = JSON.parse(dm[1]);
+    }
+  }
+  if (errObj) throw new Error(errObj.error || 'stream error');
+  return final;
+}
+
+// ── ':' verb command line ── name,shorthand = define+save a verb · bare name = fire it
+async function handleVerbCmd(buf) {
+  buf = (buf || '').trim();
+  if (!buf) return;
+  if (buf.includes(',')) {
+    // format: name, shorthand[, action] — shorthand is the typeable mnemonic, action an optional description
+    const parts = buf.split(',').map(s => s.trim());
+    const name = parts[0];
+    const shorthand = (parts[1] || '').toLowerCase().replace(/[^a-z0-9]/g, '');   // typeable mnemonic — letters/digits only
+    const action = parts.slice(2).join(', ').trim() || name;
+    if (!name || !shorthand) { flash('format: name, shorthand[, action]'); return; }
+    if (shorthand.length > 8) { flash('shorthand too long — keep it ≤8 chars (the 2nd field is the typeable mnemonic)'); return; }
+    if (VERB_DESC[shorthand] && !VERB_DESC[shorthand].custom) { flash(`shorthand '${shorthand}' is taken`); return; }
+    try {
+      const res = await fetch('/verbs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, shorthand, action }) });
+      if (!res.ok) { const j = await res.json().catch(() => ({})); flash('save failed: ' + (j.error || res.status)); return; }
+      VERB_DESC[shorthand] = { label: name, action, minMarks: 0, autoFire: true, custom: true };
+      renderHelpVerbs(); renderModal(); renderOp();
+      flash(`saved verb: ${name} · ${shorthand}`);
+    } catch (err) { flash('save failed: ' + err.message); }
+  } else {
+    // fire by name (or by shorthand as a fallback)
+    const key = Object.keys(VERB_DESC).find(k => VERB_DESC[k].label === buf) || (VERB_DESC[buf] ? buf : null);
+    if (!key) { flash(`no verb '${buf}' — to DEFINE one: name, shorthand`); return; }
+    const operand = marks.size > 0 ? '@' : (visibleNodes()[focusIdx]?.node?.id || '');
+    if (!operand) { flash('focus a node or mark first'); return; }
+    resetAug();
+    execVerb(key, operand).catch(err => flash(`${buf} failed: ${err.message}`));
+  }
+}
+
+// hydrate custom verbs from the shared registry on load, so they survive reload + reach every front-end
+async function hydrateVerbs() {
+  try {
+    const res = await fetch('/verbs');
+    if (res.ok) {
+      const list = await res.json();
+      (Array.isArray(list) ? list : []).forEach(v => {
+        if (v && v.shorthand && v.name && !VERB_DESC[v.shorthand]) {
+          VERB_DESC[v.shorthand] = { label: v.name, action: v.action || v.name, minMarks: 0, autoFire: true, custom: true };
+        }
+      });
+    }
+  } catch {}
+  renderHelpVerbs(); renderModal();
+}
+
+// the persistent verb legend in the ? help — built from VERB_DESC so it never drifts
+function renderHelpVerbs() {
+  const el = document.getElementById('helpVerbs');
+  if (!el) return;
+  const hint = `<div class="help-row"><span class="help-key">↵</span><span class="help-desc">fire selected verb</span></div>`
+    + `<div class="help-row"><span class="help-key">⇥</span><span class="help-desc">complete + steer (type instruction · ^ref = footnote)</span></div>`
+    + `<div class="help-row"><span class="help-key">1-9</span><span class="help-desc">filter library to a section · 0 clears</span></div>`
+    + `<div class="help-row"><span class="help-key">:</span><span class="help-desc">name, short, action → define · name → fire</span></div>`;
+  const rows = Object.entries(VERB_DESC)
+    .map(([k, vd]) => `<div class="help-row"><span class="help-key">${k}</span><span class="help-desc">${escHtml(vd.label)}${vd.custom ? ' ·*' : ''}</span></div>`)
+    .join('');
+  el.innerHTML = `<div class="help-col-head">VERBS · Space then :</div>${hint}${rows}`;
+}
+
+// ── keyboard ──
+document.addEventListener('keydown', e => {
+  // when CM editor has focus, intercept bench-return keys; let everything else go to CM
+  // when the doc editor has focus, all doc keys (incl. Tab/Esc/Cmd-Enter) are handled by CodeMirror's
+  // extraKeys; bail out so bench-navigation keys below never fire while typing prose.
+  if (docEditor && document.activeElement?.closest('.CodeMirror')) return;
+
+  const vis = visibleNodes();
+
+  // help toggle
+  if (e.key === '?' && !augMode) {
+    e.preventDefault();
+    helpOpen = !helpOpen;
+    document.getElementById('helpExpand').classList.toggle('open', helpOpen);
+    return;
+  }
+  // settings (live only while the ? overlay is open): w swaps doc / outline sides, persisted
+  if (helpOpen && !augMode && e.key === 'w') {
+    e.preventDefault();
+    panesSwapped = !panesSwapped;
+    try { localStorage.setItem('wk_panes_swapped', panesSwapped ? '1' : '0'); } catch {}
+    applyPanesSwap();
+    flash(panesSwapped ? 'doc ↔ outline swapped' : 'doc / outline restored');
+    return;
+  }
+
+  // ':' opens the verb command line from HUMAN mode too — defining a verb is registry editing, it needs no focused operand
+  if (e.key === ':' && !augMode && !noteMode && !editMode && !tagPick) {
+    e.preventDefault();
+    augMode = true; cmdMode = true; cmdBuf = '';
+    renderOp(); renderModal(); return;
+  }
+
+  // AUGMENT mode
+  if (augMode) {
+    e.preventDefault();
+
+    // ── ':' verb command line — define (name,shorthand) or fire by bare name ──
+    if (cmdMode) {
+      if (e.key === 'Escape') { cmdMode = false; cmdBuf = ''; }
+      else if (e.key === 'Enter') { const buf = cmdBuf; cmdMode = false; cmdBuf = ''; handleVerbCmd(buf); }
+      else if (e.key === 'Backspace') { cmdBuf = cmdBuf.slice(0, -1); }
+      else if (e.key.length === 1) { cmdBuf += e.key; }
+      renderOp(); renderModal(); return;
+    }
+    if (e.key === ':' && !verbLocked) { cmdMode = true; cmdBuf = ''; renderOp(); renderModal(); return; }
+
+    if (e.key === 'Escape' || (e.key === ' ' && !verbLocked)) { resetAug(); }
+
+    else if (e.key === 'Enter' && verbLocked) {
+      const vd = VERB_DESC[opVerb];
+      if (vd?.operandHint) {
+        // operandHint = a count (cast's N, examples' 0-n). Per-verb range via minCount/maxCount/countDefault; blank or below-range → default. Carried as steer — no numeric param exists server-side.
+        const min = vd.minCount ?? 2, max = vd.maxCount ?? 5, def = vd.countDefault ?? 3;
+        let count = parseInt(opTail, 10);
+        if (!Number.isFinite(count) || count < min) count = def;
+        if (count > max) count = max;
+        const operand = marks.size > 0 ? '@' : (vis[focusIdx]?.node?.id || '');
+        const steer = count === 0
+          ? 'Choose the natural number of items yourself — return as many as genuinely fit, no padding.'
+          : `Return exactly ${count} distinct items — no more, no fewer.`;
+        execVerb(opVerb, operand, steer).catch(err => flash(`${opVerb} failed: ${err.message}`));
+      } else {
+        const { refNodes, steer } = parseTail(opTail);
+        const operand = refNodes.length ? null : (marks.size > 0 ? '@' : (vis[focusIdx]?.node?.id || ''));
+        execVerb(opVerb, operand, steer, refNodes).catch(err => flash(`${opVerb} failed: ${err.message}`));
+      }
+      resetAug();
+    }
+
+    else if (e.key === 'Backspace') {
+      if (verbLocked) {
+        if (opTail) opTail = opTail.slice(0, -1);
+        // re-enter verb selection — reset augSel to the fresh palette head so a later Enter can't fire a stale verb
+        else { verbLocked = false; opVerb = ''; opPrefix = ''; augSel = paletteOrder()[0] || null; }
+      } else {
+        opPrefix = opPrefix.slice(0, -1);
+        augSel = paletteOrder().filter(v => !opPrefix || v.startsWith(opPrefix))[0] || null;  // recompute in the LIVE path
+      }
+    }
+
+    else if (!verbLocked) {
+      // ── verb-selection phase ── one unified order: predicted first, then library (see paletteOrder)
+      const order = paletteOrder();
+      const visible = opPrefix ? order.filter(v => v.startsWith(opPrefix)) : order;
+
+      if (e.key === 'ArrowDown') {
+        const i = visible.indexOf(augSel);
+        augSel = visible[Math.min(i + 1, visible.length - 1)] || visible[0] || null;
+      } else if (e.key === 'ArrowUp') {
+        const i = visible.indexOf(augSel);
+        augSel = visible[Math.max(i - 1, 0)] || null;
+      } else if (e.key === 'Enter') {
+        // explicit fire — no auto-commit. autoFire verbs run now; operand verbs lock for their hint.
+        const toFire = augSel || visible[0];
+        if (toFire) {
+          opVerb = toFire;
+          const vd = VERB_DESC[opVerb];
+          if (vd.autoFire) {
+            const operand = marks.size > 0 ? '@' : (visibleNodes()[focusIdx]?.node?.id || '');
+            execVerb(opVerb, operand).catch(err => flash(`${opVerb} failed: ${err.message}`));
+            resetAug();
+          } else {
+            verbLocked = true;
+          }
+        }
+      } else if (e.key === 'Tab') {
+        // complete the highlighted verb and enter the elaboration phase WITHOUT firing
+        const toLock = augSel || visible[0];
+        if (toLock) { opVerb = toLock; opPrefix = toLock; verbLocked = true; opTail = ''; }
+      } else if (/^[1-9]$/.test(e.key)) {
+        // filter the library to a section (toggle); reset prefix + re-seat the cursor on the new palette head
+        const key = sectionByNum(parseInt(e.key, 10));
+        if (key) { libFilter = (libFilter === key ? null : key); opPrefix = ''; augSel = paletteOrder()[0] || null; }
+      } else if (e.key === '0') {
+        libFilter = null; opPrefix = ''; augSel = paletteOrder()[0] || null;   // clear the section filter
+      } else if (e.key.length === 1 && e.key !== ' ') {
+        const next = opPrefix + e.key;
+        const matches = order.filter(v => v.startsWith(next));
+        if (matches.length) { opPrefix = next; augSel = matches[0]; }   // narrow only — never auto-fire
+        // else: stray non-verb key — silently ignored, leaves verb selection undisturbed
+      }
+    }
+
+    else {
+      // ── elaboration phase ── free-text steer sent to the model; ^ref targets a footnote node.
+      // operandHint verbs (e.g. cast) still read the tail as their operand (N).
+      const vd = VERB_DESC[opVerb];
+      if (vd?.operandHint) {
+        if (/^\d$/.test(e.key)) opTail = e.key;
+      } else if (e.key.length === 1) {
+        opTail += e.key;   // letters, digits, space, ^ — all steer text
+      }
+    }
+
+    renderOp(); renderModal(); renderBench(); renderDetail();
+    return;
+  }
+
+  // tag picker ('T') — narrow across all workspace tags, Enter collects by the match
+  if (tagPick) {
+    e.preventDefault();
+    const all = collectTags();
+    if (e.key === 'Escape') { tagPick = false; tagBuf = ''; }
+    else if (e.key === 'Enter') {
+      const match = all.find(t => t.startsWith(tagBuf)) || all.find(t => t.includes(tagBuf));
+      tagPick = false; tagBuf = '';
+      if (match) { tagFilter = match; hoistRoot = null; focusIdx = 0; flash(`collect #${match}`); }
+      else flash('no matching tag');
+    }
+    else if (e.key === 'Backspace') { tagBuf = tagBuf.slice(0, -1); }
+    else if (e.key.length === 1 && e.key !== ' ') { tagBuf += e.key; }
+    renderOp(); renderBench(); renderDetail(); return;
+  }
+
+  // HUMAN mode navigation
+  if (e.key === ' ') {
+    e.preventDefault();
+    noteMode = false; editMode = false;
+    if (augMode) { resetAug(); }
+    else {
+      const order = paletteOrder();
+      if (!order.length) { flash('nothing to operate on — focus a node or mark first'); renderOp(); return; }
+      augMode = true; opPrefix = ''; opTail = ''; opVerb = ''; verbLocked = false;
+      augSel = order[0];   // start on the first predicted verb if any, else the library
+    }
+    renderOp(); renderModal(); renderBench(); renderDetail(); renderPanes(); return;
+  }
+
+  if ((e.key === 'ArrowDown' || e.key === 'j') && !e.shiftKey && !e.ctrlKey) {
+    e.preventDefault();
+    if (activePan === 'bench') { editMode = false; focusIdx = Math.min(focusIdx + 1, vis.length - 1); }
+  } else if ((e.key === 'ArrowUp' || e.key === 'k') && !e.shiftKey && !e.ctrlKey) {
+    e.preventDefault();
+    if (activePan === 'bench') { editMode = false; focusIdx = Math.max(focusIdx - 1, 0); }
+  }
+  // Ctrl+↓/↑ (or Ctrl+J/K) — sweep-select: navigate and mark origin + destination, building a contiguous run of marks
+  else if ((e.key === 'ArrowDown' || e.key === 'j') && e.ctrlKey) {
+    e.preventDefault();
+    if (activePan === 'bench') {
+      editMode = false;
+      const cur = vis[focusIdx]?.node; if (cur) marks.add(cur.id);
+      focusIdx = Math.min(focusIdx + 1, vis.length - 1);
+      const nxt = vis[focusIdx]?.node; if (nxt) marks.add(nxt.id);
+      flash(`marked ↓ · set = ${marks.size}`);
+    }
+  } else if ((e.key === 'ArrowUp' || e.key === 'k') && e.ctrlKey) {
+    e.preventDefault();
+    if (activePan === 'bench') {
+      editMode = false;
+      const cur = vis[focusIdx]?.node; if (cur) marks.add(cur.id);
+      focusIdx = Math.max(focusIdx - 1, 0);
+      const nxt = vis[focusIdx]?.node; if (nxt) marks.add(nxt.id);
+      flash(`marked ↑ · set = ${marks.size}`);
+    }
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault(); activePan = 'bench';
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault(); activePan = 'doc';
+    if (docEditor) setTimeout(() => docEditor.focus(), 0);
+  } else if (e.key === 'Tab') {
+    e.preventDefault();
+    activePan = activePan === 'bench' ? 'doc' : 'bench';
+    if (activePan === 'doc' && docEditor) setTimeout(() => docEditor.focus(), 0);
+  }
+
+  // number jump
+  else if (/^\d$/.test(e.key)) {
+    e.preventDefault();
+    const i = parseInt(e.key) - 1;
+    if (i >= 0 && i < vis.length) { focusIdx = i; activePan = 'bench'; }
+  }
+
+  // mark toggle
+  else if (e.key === 'm') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (n) {
+      if (marks.has(n.id)) { marks.delete(n.id); flash(`unmarked ${n.id.slice(0,16)}`); }
+      else { marks.add(n.id); flash(`marked ${n.id.slice(0,16)} · set = ${marks.size}`); }
+    }
+  }
+
+  // clear marks
+  else if (e.key === '0') {
+    e.preventDefault(); marks.clear(); flash('marks cleared');
+  }
+
+  // hoist
+  else if (e.key === 'h') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (n) { hoistRoot = n.id; focusIdx = 0; flash(`hoisted: ${n.id}`); }
+  }
+
+  // un-hoist
+  else if (e.key === 'u') {
+    e.preventDefault();
+    if (hoistRoot) { flash(`up from ${hoistRoot}`); hoistRoot = null; }
+  }
+
+  // collapse focused subtree
+  else if (e.key === ',' && activePan === 'bench') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (n && NODES.some(x => x.parent === n.id)) { collapsed.add(n.id); flash(`collapsed ${n.id}`); }
+    else flash('no children to collapse');
+  }
+
+  // expand focused subtree
+  else if (e.key === '.' && activePan === 'bench') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (n && collapsed.has(n.id)) { collapsed.delete(n.id); flash(`expanded ${n.id}`); }
+    else flash('not collapsed');
+  }
+
+  // collect by tag — cycle the focused node's tags, then clear
+  else if (e.key === 't' && activePan === 'bench') {
+    e.preventDefault();
+    const list = vis[focusIdx]?.node?.tags || [];
+    if (!list.length) {
+      if (tagFilter) { tagFilter = null; focusIdx = 0; flash('tag filter cleared'); }
+      else flash('no tags on this node');
+    } else {
+      const idx = list.indexOf(tagFilter);
+      const nextTag = idx < 0 ? list[0] : (idx + 1 < list.length ? list[idx + 1] : null);
+      tagFilter = nextTag; hoistRoot = null; focusIdx = 0;
+      flash(nextTag ? `collect #${nextTag}` : 'tag filter cleared');
+    }
+  }
+
+  // open the tag picker across the whole workspace
+  else if (e.key === 'T') {
+    e.preventDefault();
+    if (!collectTags().length) { flash('no tags yet'); }
+    else { tagPick = true; tagBuf = ''; }
+  }
+
+  // clear an active tag filter
+  else if (e.key === 'Escape' && tagFilter) {
+    e.preventDefault(); tagFilter = null; focusIdx = 0; flash('tag filter cleared');
+  }
+
+  // insert into doc
+  else if (e.key === 'i') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (!n) { flash('nothing focused'); }
+    else if (n.status === 'ephemeral') { flash('cannot insert ephemeral — promote first', 'doc'); }
+    else if (!docEditor) { flash('editor not ready', 'doc'); }
+    else {
+      n.inDoc = true;
+      const cur = docEditor.getCursor();
+      const insert = n.label + (n.body ? '\n\n' + n.body : '') + '\n\n';
+      docEditor.replaceRange(insert, cur);
+      flash(`inserted — ${n.label.slice(0,30)}`, 'doc');
+    }
+  }
+
+  // nest: become child of node above in DFS
+  else if (e.key === '>') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    const above = vis[focusIdx - 1]?.node;
+    if (!n || !above) { flash('nothing to nest into'); }
+    else if (descendantIds(n.id).has(above.id)) { flash('cannot nest into own child'); }
+    else {
+      const sub = extractSubtree(n.id);
+      n.parent = above.id;
+      insertAfterSubtree(sub, above.id);
+      refocus(n.id);
+      flash(`nested under ${above.id.slice(0, 18)}`);
+    }
+  }
+
+  // unnest: become sibling of parent
+  else if (e.key === '<') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (!n || !n.parent) { flash('already at root'); }
+    else {
+      const parent = NODES.find(x => x.id === n.parent);
+      const sub = extractSubtree(n.id);
+      n.parent = parent?.parent || null;
+      insertAfterSubtree(sub, parent.id);
+      refocus(n.id);
+      flash(`unnested → level ${n.parent ? 'child' : 'root'}`);
+    }
+  }
+
+  // reorder siblings (Shift+Up / Shift+Down) — subtree moves with node
+  else if (e.key === 'ArrowDown' && e.shiftKey) {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (n) {
+      const siblings = NODES.filter(s => s.parent === n.parent);
+      const si = siblings.indexOf(n);
+      if (si < siblings.length - 1) {
+        const next = siblings[si + 1];
+        const sub = extractSubtree(n.id);
+        insertAfterSubtree(sub, next.id);
+        refocus(n.id);
+        flash('moved down');
+      }
+    }
+  }
+
+  else if (e.key === 'ArrowUp' && e.shiftKey) {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (n) {
+      const siblings = NODES.filter(s => s.parent === n.parent);
+      const si = siblings.indexOf(n);
+      if (si > 0) {
+        const prev = siblings[si - 1];
+        const sub = extractSubtree(n.id);
+        insertBeforeNode(sub, prev.id);
+        refocus(n.id);
+        flash('moved up');
+      }
+    }
+  }
+
+  // edit focused node inline
+  else if (e.key === 'e') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (!n) { flash('nothing focused'); }
+    else { editMode = true; noteMode = false; }
+  }
+
+  // add note to focused node
+  else if (e.key === 'n') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (!n) { flash('nothing focused'); }
+    else { noteMode = true; flash('n · note on ' + (vis[focusIdx]?.node?.label?.slice(0,25) || '?')); }
+  }
+
+  // promote ephemeral → committed (every proposal disposes the same way; no mechanical merge)
+  else if (e.key === 'p') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (n && n.status === 'ephemeral') {
+      pushUndo();
+      reportUsage(n.kind, 'kept');
+      n.status = 'committed';   // keep n.kind — the originating verb stays visible in the outline
+      flash(`promoted ${n.id} → committed`);
+    } else if (n && n.status === 'pending') { flash('p: still running — wait'); }
+    else { flash('p: focus an ephemeral (◇) to promote'); }
+  }
+
+  // demote committed → ephemeral, so x can then remove it (the inverse of p)
+  else if (e.key === 'P') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (n && n.status === 'committed') {
+      pushUndo();
+      n.status = 'ephemeral';
+      flash(`demoted ${n.id} → ◇ ephemeral · x to remove`);
+    } else { flash('P: focus a committed (●) node to demote'); }
+  }
+
+  // explode a list/sections result into ephemeral item-handles (body stays the truth; repeatable)
+  else if (e.key === 'o') {
+    e.preventDefault();
+    explodeList(vis[focusIdx]?.node);
+  }
+
+  else if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
+  else if (e.key === 'Z' && e.shiftKey)  { e.preventDefault(); redo(); return; }
+
+  else if (e.key === 'Backspace') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (!n) return;
+    pushUndo();
+    const sub = descendantIds(n.id);
+    const nextFocus = vis.slice(focusIdx + 1).find(v => v.node && !sub.has(v.node.id))
+                   || vis.slice(0, focusIdx).reverse().find(v => v.node && !sub.has(v.node.id));
+    for (let i = NODES.length - 1; i >= 0; i--) {
+      if (sub.has(NODES[i].id)) NODES.splice(i, 1);
+    }
+    if (nextFocus) refocus(nextFocus.node.id);
+    else focusIdx = 0;
+    flash('deleted');
+  }
+
+  // discard
+  else if (e.key === 'x') {
+    e.preventDefault();
+    const n = vis[focusIdx]?.node;
+    if (n && n.status === 'ephemeral') {
+      pushUndo();
+      reportUsage(n.kind, 'discarded');
+      NODES.forEach(c => { if (c.parent === n.id) c.parent = n.parent; });  // lift children to grandparent — no orphans-to-root
+      NODES.splice(NODES.indexOf(n), 1);
+      focusIdx = Math.min(focusIdx, visibleNodes().length - 1);
+      flash(`evaporated ${n.id} — no trace`);
+    } else if (n && n.status === 'pending') {
+      jobs.get(n.id)?.abort();
+      NODES.forEach(c => { if (c.parent === n.id) c.parent = n.parent; });  // lift any children — same orphan-guard as discard
+      NODES.splice(NODES.indexOf(n), 1);
+      focusIdx = Math.min(focusIdx, visibleNodes().length - 1);
+      flash(`x: cancelled ${n.kind} job`);
+    }
+    else { flash('x: focus an ephemeral (◇) to discard'); }
+  }
+
+  renderBench(); renderDetail(); renderPanes(); renderOp(); renderModal();
+});
+
+// ── click bench nodes ──
+document.getElementById('nodeList').addEventListener('click', e => {
+  const bn = e.target.closest('.bn');
+  if (!bn) return;
+  const i = parseInt(bn.dataset.idx);
+  if (!isNaN(i)) { focusIdx = i; activePan = 'bench'; }
+  renderBench(); renderDetail(); renderPanes(); renderOp();
+});
+
+
+// ── keyboard focus: capture on hover so proto-buddy doesn't steal it ──
+document.addEventListener('mouseenter', () => document.body.focus());
+document.body.setAttribute('tabindex', '0');
+document.body.focus();
+
+// ── CodeMirror init ──
+const DOC_INITIAL = `# The Attention Paradox
+
+The tools we build to extend thought carry a hidden cost: they demand the same attention they promise to free. [^tdwptf]
+
+This paradox surfaces most clearly in note-taking software, where the act of organizing displaces the act of thinking. [^odt]
+
+The resolution isn't better tooling`;
+
+// leave the doc editor, hand focus back to the bench pane
+function returnToBench() {
+  activePan = 'bench';
+  docEditor.getInputField().blur();
+  document.body.focus();
+  renderPanes();
+}
+
+docEditor = CodeMirror(document.getElementById('docEditor'), {
+  value: DOC_INITIAL,
+  mode: 'markdown',
+  lineWrapping: true,
+  autofocus: false,
+  tabSize: 2,
+  indentWithTabs: false,
+  extraKeys: {
+    // doc-exit / actions handled here: CM's keymap consumes these before the doc-level handler
+    Tab: returnToBench,
+    'Shift-Tab': returnToBench,
+    Esc: returnToBench,
+    'Cmd-Enter': harvestChunk,
+    'Ctrl-Enter': harvestChunk,
+  },
+});
+
+// ── harvest: bring a doc chunk back to the bench ──
+// first-sentence → id-safe slug + short hash
+function slug(s) {
+  const base = s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'chunk';
+  return base + '-' + Math.random().toString(36).slice(2, 6);
+}
+
+// range of the paragraph (run of non-blank lines) containing `ln`; null if on a blank line
+function paragraphRange(cm, ln) {
+  const blank = i => !cm.getLine(i).trim();
+  if (blank(ln)) return null;
+  const last = cm.lastLine();
+  let from = ln, to = ln;
+  while (from > 0 && !blank(from - 1)) from--;
+  while (to < last && !blank(to + 1)) to++;
+  return { from: { line: from, ch: 0 }, to: { line: to, ch: cm.getLine(to).length } };
+}
+
+// chunk = selection if any, else paragraph-at-cursor → committed root node + footnote
+function harvestChunk() {
+  const cm = docEditor;
+  let to, text;
+  if (cm.somethingSelected()) {
+    to = cm.getCursor('to');
+    text = cm.getSelection();
+  } else {
+    const range = paragraphRange(cm, cm.getCursor().line);
+    if (!range) { flash('cursor not in a paragraph', 'doc'); return; }
+    to = range.to;
+    text = cm.getRange(range.from, range.to);
+  }
+  text = text.trim();
+  if (!text) { flash('nothing to harvest', 'doc'); return; }
+
+  // first sentence = label, remainder = body
+  const m = text.match(/^([\s\S]*?[.!?])\s+([\s\S]*)$/);
+  const label = (m ? m[1] : text).trim();
+  const body  = (m ? m[2] : '').trim();
+
+  const id = slug(label);
+  NODES.push({ id, label, body, kind: 'note', status: 'committed', parent: null, inDoc: false });
+
+  // copy, not move: leave text, append an inline initialism marker matching the doc's existing footnote style
+  cm.replaceRange(` [^${shorthand(label)}]`, to);
+
+  flash(`harvested → ${label.slice(0, 30)}`, 'doc');
+  renderBench();
+}
+
+// left-column line marking the paragraph-at-cursor (selection rides its own highlight)
+let harvestLineHandles = [];
+function updateHarvestLine() {
+  const cm = docEditor;
+  harvestLineHandles.forEach(h => cm.removeLineClass(h, 'background', 'cm-harvest-line'));
+  harvestLineHandles = [];
+  if (cm.somethingSelected()) return;
+  const range = paragraphRange(cm, cm.getCursor().line);
+  if (!range) return;
+  for (let ln = range.from.line; ln <= range.to.line; ln++) {
+    harvestLineHandles.push(cm.addLineClass(ln, 'background', 'cm-harvest-line'));
+  }
+}
+docEditor.on('cursorActivity', updateHarvestLine);
+
+// ── init ──
+try { panesSwapped = localStorage.getItem('wk_panes_swapped') === '1'; } catch {}
+applyPanesSwap();
+renderBench(); renderDetail(); renderPanes(); renderOp(); renderModal();
+hydrateVerbs();
+</script>
+</body>
+</html>

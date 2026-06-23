@@ -1,0 +1,457 @@
+<!--
+  workshop-00.html — Workshop interface prototype, iteration 0
+  One line: a keyboard-driven 2D spatial outline proving the second move (operate on a verb's output as a node).
+  Responsibilities:
+    - Render nodes on two semantic axes: left/right = time (derivation), up/down = depth (abstraction)
+    - Keyboard navigation only (hjkl + Tab), no mouse — vim-inspired motion grammar
+    - Verbs (mock, no model): expand (drill-down), fork (siblings), merge (mark two → derived node), accept (dispose)
+    - Bake in two constitutional rules: merges arrive as proposals you must accept (offer-not-act);
+      merged nodes carry two parent edges (the DAG — where we leave Loom's tree)
+    - Surface the proof: flag when you operate on a derived node — the second move chat cannot make
+-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workshop · iteration 0</title>
+<style>
+  :root { --bg:#0d1117; --fg:#c9d1d9; --dim:#8b949e; --line:#30363d;
+          --cur:#58a6ff; --mark:#d29922; --derive:#bc8cff; --panel:#161b22; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+              font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; overflow:hidden; }
+  #viewport { position:fixed; inset:0; }
+  #world { position:absolute; left:0; top:0; transition:transform .18s ease; will-change:transform; }
+  #edges { position:absolute; left:0; top:0; overflow:visible; pointer-events:none; }
+  .node { position:absolute; width:218px; padding:7px 10px; border:1px solid var(--line);
+          border-radius:8px; background:var(--panel); }
+  .node .kind { font-size:10px; letter-spacing:.09em; text-transform:uppercase; color:var(--dim); }
+  .node .label { margin-top:2px; white-space:pre-wrap; }
+  .node .suggest { margin-top:7px; padding-top:6px; border-top:1px solid var(--line); font-size:11px; color:var(--dim); }
+  .node .suggest .v { color:var(--derive); }
+  .node .suggest .v.on { background:var(--derive); color:var(--bg); border-radius:3px; padding:0 4px; }
+  .node.current { border-color:var(--cur); box-shadow:0 0 0 1px var(--cur), 0 0 20px rgba(88,166,255,.30); }
+  .node.marked  { border-color:var(--mark); }
+  .node.selected { border-color:var(--mark); box-shadow:0 0 0 1px var(--mark); }
+  .node.merge   { background:#1c2128; border-color:var(--derive); width:300px; }
+  .node.note    { border-color:#3fb950; }
+  .node.proposal { border-style:dashed; opacity:.85; }
+  .node.pending { border-style:dashed; opacity:.6; animation:pulse 1.1s ease-in-out infinite; }
+  .node.has-notes { width:300px; }
+  .node .notes { margin-top:6px; padding-top:5px; border-top:1px solid var(--line); }
+  .node .nt { font-size:11px; color:var(--dim); padding:3px 0 3px 7px; border-left:2px solid var(--line); margin-bottom:3px; white-space:pre-wrap; }
+  .node .nt.nt-cur { border-left-color:var(--cur); color:var(--fg); background:rgba(88,166,255,.06); }
+  .node .nt.nt-prop { border-left-color:var(--derive); color:var(--fg); }
+  .node .nt.nt-pend { opacity:.5; animation:pulse 1.1s ease-in-out infinite; }
+  #predict { color:var(--derive); font-size:11px; opacity:.7; }
+  #sect-panel { position:fixed; left:0; right:0; bottom:32px; max-height:42vh;
+               background:#010409f0; border-top:1px solid var(--derive); padding:10px 16px;
+               display:none; z-index:300; overflow-y:auto; backdrop-filter:blur(4px); }
+  #sect-panel.on { display:block; }
+  #sect-panel .spt { font-size:11px; color:var(--derive); margin-bottom:9px; letter-spacing:.05em; }
+  #sect-panel .sps { padding:5px 8px; border-radius:4px; margin-bottom:3px; border-left:2px solid transparent; }
+  #sect-panel .sps.spc { background:rgba(188,140,255,.10); border-left-color:var(--derive); }
+  #sect-panel .spl { font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--derive); display:block; margin-bottom:2px; }
+  #sect-panel .spb { font-size:12px; color:var(--fg); white-space:pre-wrap; line-height:1.5; }
+  @keyframes pulse { 50% { opacity:.3; } }
+  .badge { position:absolute; top:-9px; right:-9px; min-width:18px; text-align:center;
+           background:var(--mark); color:var(--bg); border-radius:10px; padding:0 5px; font-size:10px; line-height:18px; }
+  .mtag { position:absolute; top:-9px; left:-7px; background:var(--mark); color:var(--bg);
+          border-radius:4px; padding:0 4px; font-size:10px; line-height:16px; }
+  #axes { position:fixed; inset:0; pointer-events:none; color:var(--dim); font-size:11px; }
+  #axes .x { position:absolute; top:10px; left:50%; transform:translateX(-50%); }
+  #axes .yTop { position:absolute; left:14px; top:12px; }
+  #axes .yBot { position:absolute; left:14px; bottom:40px; }
+  #status { position:fixed; left:0; right:0; bottom:0; background:#010409ee; border-top:1px solid var(--line);
+            padding:6px 12px; display:flex; gap:18px; align-items:center; backdrop-filter:blur(4px); }
+  #status .keys { color:var(--dim); }
+  #status .keys b { color:var(--fg); font-weight:600; }
+  #status .msg { margin-left:auto; color:var(--cur); }
+  #status .msg.second { color:var(--derive); }
+  kbd { background:#21262d; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px;
+        padding:0 4px; font:inherit; font-size:11px; }
+  #edit { position:fixed; left:50%; bottom:44px; transform:translateX(-50%); width:min(680px,92vw); display:none; z-index:200; }
+  #edit.on { display:block; }
+  #edit textarea { width:100%; height:72px; background:var(--panel); color:var(--fg); border:1px solid var(--cur);
+                   border-radius:8px; padding:8px 10px; font:inherit; resize:none; outline:none; box-shadow:0 0 24px rgba(88,166,255,.25); }
+  #palette { position:fixed; left:50%; bottom:46px; transform:translateX(-50%); width:min(680px,92vw); display:none; z-index:200;
+             background:var(--panel); border:1px solid var(--derive); border-radius:10px; padding:9px 13px; box-shadow:0 0 30px rgba(188,140,255,.3); }
+  #palette.on { display:block; }
+  #palette .pt { font-size:11px; color:var(--derive); margin-bottom:5px; letter-spacing:.05em; }
+  #palette .pi { padding:2px 0; }
+  #palette .pi b { color:var(--derive); display:inline-block; width:16px; }
+  #palette .pw { color:var(--dim); font-size:12px; }
+  #modeind { font-weight:600; padding:1px 9px; border-radius:5px; letter-spacing:.08em; margin-right:14px; }
+  #modeind.human { background:#21262d; color:var(--dim); }
+  #modeind.augment { background:var(--derive); color:var(--bg); }
+</style>
+</head>
+<body>
+  <div id="viewport"><div id="world"><svg id="edges"></svg></div></div>
+  <div id="axes">
+    <div class="x">← earlier&nbsp;&nbsp;·&nbsp;&nbsp;TIME&nbsp;&nbsp;·&nbsp;&nbsp;later / derived →</div>
+    <div class="yTop">↑ abstract</div>
+    <div class="yBot">DEPTH&nbsp;·&nbsp;detail ↓</div>
+  </div>
+  <div id="edit"><textarea id="editbox" placeholder="type this node's thought · Enter saves · Esc cancels"></textarea></div>
+  <div id="palette"></div>
+  <div id="sect-panel"></div>
+  <div id="status">
+    <span id="modeind" class="human">HUMAN</span>
+    <span class="keys">
+      <b>Space</b> ⇄ mode &nbsp; <b>HUMAN</b> ←↓↑→ Tab · z fold · i · a add · x · m mark · y accept · Enter ↓ &nbsp; <b>AUGMENT</b> 1-4 verb · e · f · Esc
+    </span>
+    <span id="predict"></span>
+    <span class="msg" id="msg"></span>
+  </div>
+
+<script>
+const COL = 215, ROW = 132, NW = 172, HH = 24;   // column/row spacing, node width, half-height
+let nodes = new Map(), groups = new Map();
+let nextId = 1, nextGroup = 1, current = null;
+const selection = new Set();               // the operand set for corpus operations (n-ary)
+const CORPUS_OPS = ['adjudicate', 'distill', 'braid', 'contrast'];
+const expandedGroups = new Set();          // fold state per sibling group
+let mode = 'human';                         // HUMAN (navigate/edit/select/dispose) ⇄ AUGMENT (invoke the machine)
+let sectionMode = false, sectionIdx = 0;   // SECTION panel — navigate into a node's response facets
+// the verbs available right now, given what's selected/focused — the contextual AUGMENT palette
+const PALETTE_VERBS = ['lens','premortem','steelman','drill-down','distill','decompose','meta4'];
+function augmentPalette() {
+  const inline = !current.inline;
+  if (selection.size >= 2) return CORPUS_OPS.map(v => ({ verb:v, run:()=>applyOp(v) }));
+  const sugMap = new Map((current.suggest||[]).map(s => [s.verb, s.why]));
+  return PALETTE_VERBS.map(v => ({
+    verb: v, why: sugMap.get(v) || null,
+    run: () => augment(v, [current], current.depth+1, current.time, inline)
+  }));
+}
+
+const world = document.getElementById('world');
+const svg   = document.getElementById('edges');
+const msgEl = document.getElementById('msg');
+
+function mk({label, kind='detail', depth=0, time=0, parents=[], status='committed', group=null, inline=false}) {
+  const id = nextId++;
+  if (group === null) { group = nextGroup++; groups.set(group, []); }
+  const n = { id, label, kind, depth, time, parents, status, group, gi: groups.get(group).length, inline };
+  groups.get(group).push(id);
+  nodes.set(id, n);
+  return n;
+}
+const childrenOf = n => [...nodes.values()].filter(m => m.parents.includes(n.id)).sort((a,b)=>a.time-b.time);
+const pos = n => {
+  if (n.inline) { const par = nodes.get(n.parents[0]); return par ? pos(par) : { x:0, y:0 }; }
+  const exp = expandedGroups.has(n.group);
+  return { x: n.time*COL + (exp ? 18 : n.gi*9), y: n.depth*ROW + n.gi*(exp ? 50 : 9) };
+};
+
+function flash(text, second=false) {
+  msgEl.textContent = text;
+  msgEl.className = 'msg' + (second ? ' second' : '');
+}
+// the proof: did we just operate on something a verb produced (esp. a merge)?
+function checkSecondMove(operand) {
+  if (operand.kind === 'merge' || operand.inline || operand.parents.length > 1)
+    flash('↳ second move — operating on a derived node. chat cannot do this.', true);
+}
+
+function addThought() {                      // EDIT: add a note inside the current node (inline, stays within)
+  const c = mk({ label:'', kind:'note', depth:current.depth, time:current.time, parents:[current.id], inline:true });
+  current = c; render(); openEdit();
+}
+async function callStructure(verb, inputs, note=false) {
+  const r = await fetch('/structure', { method:'POST', headers:{'content-type':'application/json'},
+                body: JSON.stringify({ verb, inputs, note }) });
+  return r.json();                          // { result, suggest } or { error }
+}
+// AUGMENT — the one machine gesture: run a verb over source node(s) → a pending proposal that fills in.
+// inline=true → renders inside parent card as a note; inline=false → standalone canvas node
+async function augment(verb, sources, depth, time, inline=false) {
+  const c = mk({ label: verb+' …', kind:'merge', status:'pending', depth, time, parents: sources.map(n=>n.id), inline });
+  sources.forEach(checkSecondMove); current = c; flash(verb+' …'); render();
+  try {
+    const j = await callStructure(verb, sources.map(n=>n.label), inline);
+    if (j.error) { c.label='⚠ '+j.error; c.status='committed'; flash(verb+' failed: '+j.error); }
+    else { c.label=j.short||''; c.sections=j.sections||[]; c.suggest=j.suggest||[]; c.status='proposal';
+           flash(verb+' → '+(c.sections.length ? c.sections.length+' sections · ' : '')+'y accept'); }
+  } catch (e) { c.label='⚠ proxy unreachable — run: node server.mjs'; c.status='committed'; flash('proxy unreachable.'); }
+  render();
+}
+// fork — diverges into N child proposals below the source, each a distinct thread (Tab cycles them)
+async function doFork(n) {
+  const pending = mk({ label:'fork …', kind:'merge', status:'pending',
+                       depth:n.depth+1, time:n.time, parents:[n.id] });
+  checkSecondMove(n); current = pending;
+  flash('fork — real model, a few seconds…'); render();
+  try {
+    const j = await callStructure('fork', [n.label]);
+    if (j.error) {
+      pending.label = '⚠ '+j.error; pending.status = 'committed';
+      flash('fork failed: '+j.error);
+    } else {
+      const framings = (j.results && j.results.length >= 2) ? j.results : [j.short||j.result||''];
+      nodes.delete(pending.id);
+      groups.set(pending.group, groups.get(pending.group).filter(id => id !== pending.id));
+      let first = null;
+      framings.forEach((label, i) => {
+        const child = mk({ label, kind:'fork', status:'proposal',
+                           depth:n.depth+1, time:n.time+i, parents:[n.id] });
+        if (!first) { first = child; if (j.suggest) child.suggest = j.suggest; }
+      });
+      current = first;
+      flash('fork → '+framings.length+' threads · Tab to cycle · y accept');
+    }
+  } catch(e) {
+    pending.label = '⚠ proxy unreachable — run: node server.mjs';
+    pending.status = 'committed';
+    flash('proxy unreachable.');
+  }
+  render();
+}
+// corpus set-operation over the current selection (n-ary)
+function applyOp(verb) {
+  const sel = [...selection].map(id=>nodes.get(id)).filter(Boolean);
+  if (sel.length < 2) { flash('select 2+ nodes with m first'); return; }
+  const depth = Math.max(...sel.map(n=>n.depth)), time = Math.max(...sel.map(n=>n.time)) + 1;
+  selection.clear(); augment(verb, sel, depth, time);
+}
+function accept(n) {
+  if (n.status !== 'proposal') { flash('nothing to accept here'); return; }
+  n.status = 'committed'; flash('accepted — committed to the corpus.');
+}
+function del(n) {
+  if (n.id === 1) { flash('cannot delete the root'); return; }
+  const parent = nodes.get(n.parents[0]);
+  // reparent orphans? iter0: just drop node + its edges; children become roots visually
+  nodes.delete(n.id);
+  groups.set(n.group, groups.get(n.group).filter(id=>id!==n.id));
+  current = parent || [...nodes.values()][0];
+  flash('deleted.');
+}
+// ---- navigation ----
+function go(dir) {
+  const c = current.inline ? nodes.get(current.parents[0]) || current : current;
+  const cands = [...nodes.values()].filter(n => !n.inline);
+  let next = null;
+  if (dir==='j') next = childrenOf(c).filter(n=>!n.inline)[0];
+  else if (dir==='k') next = c.parents.length ? nodes.get(c.parents[0]) : null;
+  else if (dir==='l') next = cands.filter(n=>n.depth===c.depth && n.time>c.time).sort((a,b)=>a.time-b.time)[0];
+  else if (dir==='h') next = cands.filter(n=>n.depth===c.depth && n.time<c.time).sort((a,b)=>b.time-a.time)[0];
+  if (next) { current = next; flash('→ '+next.label.slice(0,50)); }
+}
+function cycle() {
+  const parent = nodes.get(current.parents[0]);
+  if (!parent) { flash('root — no siblings'); return; }
+  const siblings = childrenOf(parent).filter(n => !n.inline);
+  if (siblings.length < 2) { flash('only child — no mutations to cycle'); return; }
+  const i = siblings.findIndex(n => n.id === current.id);
+  current = siblings[(i < 0 ? 0 : (i+1)) % siblings.length];
+  flash('mutation '+(siblings.indexOf(current)+1)+'/'+siblings.length);
+}
+
+// ---- render ----
+function render() {
+  [...world.querySelectorAll('.node')].forEach(e=>e.remove());
+  let edges = '';
+  for (const n of nodes.values()) {
+    if (n.inline) continue;
+    const p = pos(n);
+    for (const pid of n.parents) {
+      const pa = nodes.get(pid); if (!pa) continue;
+      const a = pos(pa);
+      const col = n.kind==='merge' ? 'var(--derive)' : 'var(--line)';
+      edges += `<line x1="${a.x+NW/2}" y1="${a.y+HH}" x2="${p.x+NW/2}" y2="${p.y+HH}"
+                 stroke="${col}" stroke-width="1.5" />`;
+    }
+  }
+  svg.innerHTML = edges;
+  const ordered = [...nodes.values()].sort((a,b)=> (a===current?1:0)-(b===current?1:0));
+  for (const n of ordered) {
+    if (n.inline) continue;
+    const p = pos(n);
+    const el = document.createElement('div');
+    const inlineKids = childrenOf(n).filter(c => c.inline);
+    el.className = 'node ' + n.kind
+      + (inlineKids.length ? ' has-notes' : '')
+      + (n===current?' current':'') + (selection.has(n.id)?' selected':'')
+      + (n.status==='proposal'?' proposal':'');
+    el.style.left = p.x+'px'; el.style.top = p.y+'px'; el.style.zIndex = n===current?100:n.gi+1;
+    const g = groups.get(n.group).filter(id=>nodes.has(id));
+    const badge = (g.length>1 && n===current) ? `<span class="badge">${g.indexOf(n.id)+1}/${g.length}</span>` : '';
+    const mtag  = '';
+    const depth = (n.sections && n.sections.length) ? ` <span style="color:var(--dim);opacity:.6">↓${n.sections.length}</span>` : '';
+    const notesHtml = inlineKids.length
+      ? `<div class="notes">${inlineKids.map(a =>
+          `<div class="nt${a===current?' nt-cur':''}${a.status==='pending'?' nt-pend':a.status==='proposal'?' nt-prop':''}">${a.label}</div>`
+        ).join('')}</div>` : '';
+    el.innerHTML = `${badge}${mtag}<div class="kind">${n.kind}${n.status==='proposal'?' · proposal':''}${depth}</div><div class="label">${n.label}</div>${notesHtml}`;
+    world.appendChild(el);
+  }
+  const c = pos(current);
+  world.style.transform = `translate(${innerWidth/2 - c.x - NW/2}px, ${innerHeight/2 - c.y - HH}px)`;
+  if (selection.size >= 2 && mode==='human') { msgEl.textContent = selection.size + ' selected · Space → augment to apply a corpus-op'; msgEl.className = 'msg'; }
+  renderSectPanel();
+  const palEl = document.getElementById('palette');
+  if (mode === 'augment') {
+    const pal = augmentPalette();
+    const ctx = selection.size>=2 ? selection.size+' selected · corpus-op' : (current.suggest&&current.suggest.length ? 'suggested next-moves' : 'this node');
+    palEl.innerHTML = `<div class="pt">AUGMENT · ${ctx} · Esc cancels</div>` +
+      pal.map((p,i)=>`<div class="pi"><b>${i+1}</b> ${p.verb}${p.why?' — <span class="pw">'+p.why+'</span>':''}</div>`).join('');
+    palEl.classList.add('on');
+  } else palEl.classList.remove('on');
+  const mi = document.getElementById('modeind');
+  mi.textContent = mode==='augment' ? 'AUGMENT' : 'HUMAN'; mi.className = mode;
+  const predEl = document.getElementById('predict');
+  predEl.textContent = (mode==='human' && current.sections && current.sections.length)
+    ? `Enter → ${current.sections.length} facets` : '';
+}
+
+// ---- section panel — navigate facets of a model response ----
+function openSects() {
+  if (!current.sections || !current.sections.length) { flash('no facets yet — augment first'); return; }
+  sectionMode = true; sectionIdx = 0; mode = 'human';
+  flash(`sections · j/k navigate · y promote · Esc close`);
+  render();
+}
+function closeSects() { sectionMode = false; flash('— HUMAN —'); render(); }
+function renderSectPanel() {
+  const el = document.getElementById('sect-panel');
+  if (!sectionMode || !current.sections || !current.sections.length) { el.classList.remove('on'); return; }
+  el.classList.add('on');
+  const sects = current.sections;
+  const title = current.label.length > 55 ? current.label.slice(0,55)+'…' : current.label;
+  el.innerHTML = `<div class="spt">FACETS · ${title} · j/k navigate · y promote to node · Esc close</div>` +
+    sects.map((s,i) => `<div class="sps${i===sectionIdx?' spc':''}">` +
+      `<span class="spl">${i+1}. ${s.label}</span>` +
+      `<span class="spb">${s.content}</span></div>`).join('');
+}
+
+// ---- edit (minimal insert: type real thought into a node) ----
+let editing = false;
+const editEl = document.getElementById('edit'), editBox = document.getElementById('editbox');
+function openEdit() { editing = true; editEl.classList.add('on'); editBox.value = current.label; editBox.focus(); editBox.select(); }
+function closeEdit(save) {
+  if (save) current.label = editBox.value.trim() || current.label;
+  editing = false; editEl.classList.remove('on'); editBox.blur(); render();
+}
+editBox.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); closeEdit(true); }
+  else if (e.key === 'Escape') { e.preventDefault(); closeEdit(false); }
+  e.stopPropagation();
+});
+
+// ---- input ----
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (editing) return;
+
+  if (sectionMode) {
+    const len = current.sections ? current.sections.length : 0;
+    if (k==='Escape') { closeSects(); return; }
+    if (k==='Tab'||(k==='j'||k==='ArrowDown'))
+      { e.preventDefault(); sectionIdx = len ? (e.shiftKey||k==='k' ? (sectionIdx-1+len)%len : (sectionIdx+1)%len) : 0; render(); return; }
+    if (k==='k'||k==='ArrowUp')
+      { e.preventDefault(); sectionIdx = len ? (sectionIdx-1+len)%len : 0; render(); return; }
+    if (k==='y' && current.sections && current.sections[sectionIdx]) {
+      const s = current.sections[sectionIdx];
+      const child = mk({ label:s.content, kind:'note', depth:current.depth+1,
+                         time:current.time+childrenOf(current).length, parents:[current.id] });
+      flash('promoted: '+s.label); closeSects(); current = child; render(); return;
+    }
+    return;
+  }
+
+  const arrows = { ArrowLeft:'h', ArrowDown:'j', ArrowUp:'k', ArrowRight:'l' };
+
+  // mode switch — the deliberate crossing of the augmentation line
+  if (k==='Escape') { mode='human'; selection.clear(); flash('— HUMAN —'); render(); return; }
+  if (k===' ') { e.preventDefault(); mode = (mode==='human'?'augment':'human'); flash(mode==='augment'?'— AUGMENT — pick a verb (Esc cancels)':'— HUMAN —'); render(); return; }
+
+  // navigation works in both modes (retarget the operand)
+  if (k==='Tab') { e.preventDefault(); cycle(); render(); return; }
+  if (arrows[k]) { e.preventDefault(); go(arrows[k]); render(); return; }
+  if ('hjkl'.includes(k)) { go(k); render(); return; }
+
+  if (mode==='human') {
+    if (k==='i') openEdit();
+    else if (k==='a') addThought();
+    else if (k==='m') { selection.has(current.id)?selection.delete(current.id):selection.add(current.id); flash(selection.size+' selected · Space → augment'); }
+    else if (k==='y') accept(current);
+    else if (k==='x') del(current);
+    else if (k==='z') {
+      const g = groups.get(current.group).filter(id=>nodes.has(id));
+      if (g.length < 2) flash('no fork here to fold');
+      else { expandedGroups.has(current.group) ? expandedGroups.delete(current.group) : expandedGroups.add(current.group);
+             flash(expandedGroups.has(current.group) ? 'group expanded' : 'group collapsed'); }
+    }
+    else if (k==='Enter') { openSects(); return; }
+    else if ('ef'.includes(k) || k==='M' || /^[1-9]$/.test(k)) flash('press Space to enter AUGMENT, then pick a verb');
+    else return;
+  } else {                                   // AUGMENT — pick a verb from the contextual palette
+    const pal = augmentPalette();
+    if (/^[1-9]$/.test(k) && pal[+k-1]) { const p = pal[+k-1]; flash('augment: '+p.verb+' …'); p.run(); mode='human'; }
+    else if (k==='e') { augment('drill-down',[current],current.depth+1,current.time+childrenOf(current).length); mode='human'; }
+    else if (k==='f') { doFork(current); mode='human'; }
+    else return;
+  }
+  render();
+});
+
+// ---- seed ----
+const root = mk({ label:'What is the right growth model for a developer tool?', kind:'root' });
+
+const plg = mk({ label:'Bottom-up PLG — let developers adopt individually, build community, convert teams organically. The tool sells itself through demonstrated value: viral loops, integrations, word-of-mouth. Acquisition cost approaches zero; the product is the sales team. Risk: stalls at team and enterprise boundaries you never cultivated a champion for.', kind:'detail', depth:1, time:0, parents:[root.id] });
+plg.sections = [
+  { label: 'Mechanism', content: 'Individual developers adopt in personal projects or side work, spread the tool laterally to teammates, and create bottom-up pressure for org-wide purchase. The product IS the sales motion: onboarding friction is a conversion problem, not a sales problem. Viral coefficient depends entirely on whether the tool is visible to collaborators — invisible tools don\'t spread.' },
+  { label: 'Constraint', content: 'PLG stalls at the enterprise boundary. Individual adoption doesn\'t automatically create a procurement champion. At some point the tool crosses from personal to organizational — and that crossing requires a sponsor who cares about the tool enough to navigate legal, security, and IT. PLG never develops that muscle because it doesn\'t need it until it does.' },
+  { label: 'Fit condition', content: 'PLG is correct when: time-to-value is under an hour, the tool is visibly useful to collaborators, the org is developer-driven (not top-down), and the market is horizontal enough that word-of-mouth reaches across company types. It fails when the tool requires configuration by ops/infra before an individual can experience value.' },
+];
+plg.suggest = [
+  { verb: 'premortem', why: 'the stall at team→enterprise is the canonical PLG failure — name the specific failure mode' },
+  { verb: 'steelman', why: 'build the strongest case for why PLG wins even at enterprise scale' },
+  { verb: 'adjudicate', why: 'PLG and enterprise are the sharpest divergence — find the buried crux' },
+];
+
+const ent = mk({ label:'Top-down enterprise — solve the hardest problems for the most sophisticated buyers, price for value, build trust through depth. A single $50k contract funds more engineering than a hundred $50 subscriptions. Risk: long sales cycles, procurement drag, and you never learn what the median developer actually needs until it is too late to change.', kind:'detail', depth:1, time:1, parents:[root.id] });
+ent.sections = [
+  { label: 'Mechanism', content: 'Direct outreach to technical leaders and architects at target accounts. Value is demonstrated through depth: proof-of-concept, security review, reference architecture. Revenue is concentrated — 10 customers might be the entire early business. The sales cycle is the product cycle: what you sell in the deal shapes what you build next quarter.' },
+  { label: 'Constraint', content: 'Sales cycle length vs. runway math is the kill condition. If the average deal takes 6 months and closes at 30%, you need 18 months of pipeline visibility before you can predict revenue. Early buyers also define the roadmap: their edge cases become your core product, and you won\'t learn whether that generalizes until it\'s too late to change without losing them.' },
+  { label: 'Fit condition', content: 'Enterprise is correct when: the tool requires integration into complex existing infrastructure, compliance or security review gates the purchase, the value is in depth not breadth, and your team can build and maintain enterprise-grade trust (SLAs, support, stability guarantees). It fails when the actual users are individual developers who weren\'t part of the purchase decision.' },
+];
+ent.suggest = [
+  { verb: 'economic', why: 'the ACV math is the whole thesis — model what 10 customers actually funds' },
+  { verb: 'premortem', why: 'early buyer lock-in is the subtle failure mode — not pipeline, but roadmap capture' },
+  { verb: 'adjudicate', why: 'enterprise and OSS make opposite bets on what developers actually value' },
+];
+
+const oss = mk({ label:'Open-source core — commoditize the workflow layer, monetize infrastructure, support, and hosted tiers. Network effects compound through contribution in a way pricing cannot replicate; lock-in is earned, not imposed. Risk: the open-source community and the enterprise motion run on different clocks, different values, and often directly opposed incentives.', kind:'detail', depth:1, time:2, parents:[root.id] });
+oss.sections = [
+  { label: 'Mechanism', content: 'OSS distribution works through trust, not sales. Developers adopt because the code is auditable, the community is active, and the tool improves whether or not they pay. Contributions compound: each integration, plugin, and fork extends the surface area without budget. The hosted tier or enterprise support is sold to organizations that need guarantees the open license doesn\'t provide.' },
+  { label: 'Constraint', content: 'The dual-clock problem: community moves on contribution cycles (async, slow, consensus-driven) while enterprise moves on contract cycles (quarterly, fast, decisive). Features community wants (extensibility, standards compliance) often conflict with features enterprise pays for (stability, support, access control). At scale, you are running two products with opposed incentive structures on shared infrastructure.' },
+  { label: 'Fit condition', content: 'OSS is correct when: the tool operates at an infrastructure or standards layer where ubiquity is the moat, the competitive dynamic rewards out-contributing rather than out-selling, and the team is willing to play on a decade clock. It fails when the paid tier is hard to differentiate from the open tier — when the things that matter to enterprise buyers could just be implemented by a motivated contributor.' },
+];
+oss.suggest = [
+  { verb: 'premortem', why: 'the dual-clock problem is specific and fatal — name exactly how it kills the company' },
+  { verb: 'temporal', why: 'OSS is the only model on a decade clock — does that clock fit the capital structure?' },
+  { verb: 'competitive', why: 'the "must out-contribute" moat is OSS\'s unique claim — how defensible is it really?' },
+];
+root.sections = [
+  { label: 'Economic',
+    content: 'PLG approaches zero CAC by making the product its own sales team — but monetization requires converting individual adoption into team spend, which stalls at procurement. Enterprise concentrates high ACV in few relationships and funds deep engineering, but unit economics only work if the sales cycle is short relative to contract size. OSS monetizes infrastructure while commoditizing the workflow layer: revenue comes from the people who need it to not break, not the people who use it. Unit economics only converge across all three when the tool becomes load-bearing infrastructure.' },
+  { label: 'Temporal',
+    content: 'PLG compounds through habit loops and integration depth — switching cost is earned over time, not imposed upfront. Enterprise compounds through relationship capital and procurement fit, but locks you into the problems of your earliest buyers. OSS is the only model where the core asset (community, contribution history, trust) genuinely appreciates without budget — but on a decade clock, not a quarter clock. The question is which compounding curve fits the capital runway you actually have.' },
+  { label: 'Competitive',
+    content: 'The growth model is the moat strategy. PLG\'s moat is ubiquity and integration surface — the tool is already in the environment before a competitor gets a meeting. Enterprise\'s moat is switching cost and relationship capital — procurement re-opens rarely. OSS\'s moat is that competitors must out-contribute, not out-spend you; the community becomes the competitive barrier. The right model depends on which moat your market structure rewards and which your team can actually build.' },
+];
+root.suggest = [
+  { verb: 'adjudicate', why: 'the three branches diverge on a hidden crux — find it before picking one' },
+  { verb: 'premortem', why: 'each model has a specific failure mode at scale worth naming now' },
+  { verb: 'temporal', why: 'the 1-year and 5-year pictures favor different models — expose the gap' },
+];
+current = root;
+flash('Enter → 3 facets on root · → explore branches · m mark 2 → Space → adjudicate');
+render();
+</script>
+</body>
+</html>

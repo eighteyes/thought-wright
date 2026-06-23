@@ -1,0 +1,644 @@
+# HUMAN_REVIEW
+
+Human-run review steps (not automated). Each command is standalone.
+
+---
+
+## Palette autoselect fix + cast/P-demote/edit-tags/invert/add-verb batch (core + server + web)
+
+Completed: 2026-06-16 · Session: n/a (palette-batch) · Commit: n/a (repo not git-initialized)
+
+What changed (all backed by 2 adversarial-verification workflows + 2 browser user-monkey sessions):
+- **Palette autoselect** (`option-c-operator-buffer.html`): predicted verbs are now reachable by the cursor. One `paletteOrder()` (predicted-first, deduped, context-valid) drives BOTH the keyboard and `renderModal` (single `verbRow(shorthand)` renderer) — render-order ≡ nav-order by construction. Backspace recomputes `augSel` in the live path; empty-context Space refuses to open; execVerb completion re-syncs an open palette.
+- **cast** (`core/verbs.mjs` + web): was fundamentally broken — refused on haiku ("I need the thought") because it lacked a thought delimiter. Added `>>> THOUGHT >>>` markers + "never ask for more". The operand `N` now reaches the model via a dedicated **steer channel** (execVerb→server→`structure(...,steer)`→prompt), NOT pushed into `inputs[]` (which mis-framed single-node verbs as `[BRANCH 2]`). N is clamped 2–5. Verified: 4 angles unsteered, exactly 2 when steered.
+- **dispose**: `P` demotes committed→ephemeral (so `x` removes); `p`/`P`/`x` all `pushUndo` now (z works); `x` lifts children to the grandparent instead of orphaning them to root; p/x show "still running" on pending nodes.
+- **edit panel tags**: 3rd field edits `#tag-name` (space/comma-sep, junk/unicode tokens rejected); save is undoable (guards accidental wipe of model tags); 3-field Tab cycle.
+- **invert**: first-class verb (`inv`) — core VERBS + dedicated prompt (Inversion / What survives) + web VERB_DESC.
+- **`:` add-verb**: was producing unusable verbs (phrase-as-shorthand). Now `name, shorthand[, action]`; shorthand sanitized to `[a-z0-9]`≤8 (the invariant lives in core `addCustomVerb`, so CLI/raw-POST inherit it); optional action persisted.
+- **tag-filter trail** no longer leaks hoist labels; "1 node" pluralization.
+
+REQUIRES server restart (core/server changed). Repeatable browser tests: `.ai/tmp/user-monkey.cjs`, `.ai/tmp/user-monkey-2.cjs`. Gap list: `.ai/tests/user-monkey-workshop-web.md`.
+
+Pre-work — restart:
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/.ai/proto && pkill -f "node server.mjs"; sleep 1; node server.mjs &
+```
+
+Check 1 — predicted autoselect. Fire any verb, then on its result fire another (Space) — confirm the model's predicted verbs sit at the TOP of the palette and ArrowDown/Enter can land on them (not just the library).
+
+Check 2 — cast respects N. Focus a node, Space, type `cast`, Tab, type `3`, Enter. Confirm exactly 3 angle nodes land (not 3-5 random, not a refusal).
+
+Check 3 — dispose + undo. On an ephemeral ◇: `p` (→●), `P` (→◇), `x` (removed), `z` (restored as ◇). Confirm z brings it back as ephemeral, not committed.
+
+Check 4 — x keeps children. Focus a node WITH children, `P` then `x`. Confirm its children re-nest under its parent (still indented), not jumped to top level.
+
+Check 5 — edit tags. `e` on a node, in the tags field type `#alpha #beta`, ⌘Enter. Confirm `e` again shows them; clearing + save is reversible with `z`.
+
+Check 6 — `:` add-verb. Space, `:`, type `reframe, rfr, recast it`, Enter → "saved verb: reframe · rfr"; appears as `rfr` in palette. Then try `:invert, turn this around` → rejected "shorthand too long".
+
+Check 7 — category legend + 1-9 filter. Space (AUGMENT) → the category legend shows at the TOP next to the AUGMENT badge (`1 Combine 2 Diverge 3 Reduce 4 Critique 5 Inquire 6 Expand`; 7 Custom if any; Combine dimmed unless 2+ marks). The verb list below is FLAT (no inline headers). Press `4` → legend highlights "4 Critique" and the list filters to opp/pre/steel/gap/asm. Press `0` → filter clears, full list returns. Cursor navigation stays within the active filter (render ≡ nav).
+
+---
+
+## Verb tags: reuse-aware tagging + collect-by-tag (core + server + web)
+
+Completed: 2026-06-16 · Session: n/a (verb-tags) · Commit: n/a (repo not git-initialized)
+
+What changed: every verb result now carries 1-3 short tags, used as shorthand to collect ideas. (1) Core `verbs.mjs`: a shared `tagDirective` appended in `promptFor` asks the model for a top-level `tags` array and — given the workspace's existing tags via a new `knownTags` arg — to REUSE an existing tag when it fits (mint new only when none does); `parseStructure` cleans/returns `tags`; `structure`/`structureStream` thread `knownTags`. (2) `server.mjs`: passes `knownTags` from the request body into core on both routes. (3) Web `option-c-operator-buffer.html`: `collectTags()` sends existing tags with each request and feeds the picker; result nodes store `data.tags`, rendered as `#tag` chips in the bench row; `t` collects by the focused node's tag (cycles its tags, then clears); `T` opens a tag picker across all workspace tags; `visibleNodes()` honors `tagFilter` as a flat cross-tree view (overrides hoist); active filter shown in the hoist-trail bar. REQUIRES server restart (core/server are loaded once at boot). Live-verified: a `/structure` call with `knownTags:["attention","tooling"]` returned `tags:["attention","tooling"]` (reuse confirmed).
+
+Pre-work — restart + confirm the server (core changes need a fresh process):
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/.ai/proto && pkill -f "node server.mjs"; sleep 1; node server.mjs &
+```
+
+```
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3334/
+```
+
+Check 1 — tags come back + reuse. Run this twice; confirm the second response reuses a tag from the first (pass the first call's tags as knownTags):
+
+```
+curl -s -X POST http://localhost:3334/structure -H 'content-type: application/json' -d '{"verb":"distill","inputs":["Organizing notes displaces the act of thinking."],"note":true,"knownTags":["attention","tooling"]}'
+```
+
+Check 2 — chips render. In the browser (http://localhost:3334), focus a node, Space, fire a verb (e.g. `dst`). When the ◇ result lands, confirm `#tag` chips appear in its bench row.
+
+Check 3 — `t` collects by tag. Focus a node that has a tag, press `t`. Confirm the bench filters to every node carrying that tag (across the tree), and the hoist-trail bar shows `#tag · N nodes`. Press `t` again to cycle the node's other tags, then once more to clear.
+
+Check 4 — `T` picker. Press `T`. Confirm a `TAG #` prompt opens listing all workspace tags with counts; type a prefix to narrow, Enter to collect by the match.
+
+Check 5 — clear. With a tag filter active, press Esc. Confirm the full bench returns.
+
+---
+
+## Verb entry: no auto-commit, Tab-to-steer, footnote-ref operands (web front-end)
+
+Completed: 2026-06-16 · Session: n/a (verb-entry-steer) · Commit: n/a (repo not git-initialized)
+
+What changed: `option-c-operator-buffer.html` AUGMENT verb entry. (1) Removed the 120ms auto-commit timer — typing a verb prefix only narrows/highlights; nothing fires on its own. (2) `Enter` explicitly fires the highlighted verb (autoFire verbs run; `cast` still locks for its N). (3) `Tab` completes the highlighted verb name and enters an elaboration phase WITHOUT firing. (4) In that phase, free text is sent to the model as a steering instruction (appended to `execVerb` inputs as `Steering instruction for this <verb>: …`). (5) A `^ref` token in the tail targets the bench node whose footnote marker (computed `shorthand(label)`) matches — an alternative to marking ahead; multiple `^refs` → multiple operands; result nests under the first. Operand is otherwise implicit (marks if any, else focused node) — per-keystroke node re-picking by digit/`@` in this phase is gone. Note: `^ref` resolves against each node's COMPUTED shorthand, so it matches harvested footnotes exactly; hand-authored seed markers (`tdwptf`, `odt`) may not line up.
+
+Pre-work — confirm server up:
+
+```
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3334/
+```
+
+Check 1 — no auto-commit. In the BENCH, press Space (→ AUGMENT), type a verb prefix that uniquely matches one verb (e.g. `dst`). Confirm it highlights but does NOT fire on its own; nothing happens until you act.
+
+Check 2 — Enter fires. With a verb highlighted, press Enter. Confirm the verb runs (a pending ◇ node appears).
+
+Check 3 — Tab to steer. Navigate to a node, Space, type a verb (e.g. `fork`), press Tab. Confirm the verb name locks and the op line shows "type to steer · ^ref = footnote". Type an instruction (e.g. `only legal angles`), press Enter. Confirm the verb runs (the steer text is sent to the model — visible in the result's framing).
+
+Check 4 — footnote-ref operand. First harvest a paragraph (DOC pane, Cmd+Enter) so a `[^xxx]` marker exists and a matching bench node is created. Back in BENCH: Space, type `elb`, Tab, then type `^xxx` (the marker letters). Press Enter. Confirm `elaborate` operated on THAT node (not the focused one) — without having marked it first.
+
+Check 5 — operand still implicit otherwise. With no `^ref` typed, confirm a steered verb still operates on the focused node (or @marks if any).
+
+---
+
+## Harvest chunk: Document → Bench (web front-end)
+
+Completed: 2026-06-16 · Session: n/a (harvest-to-bench) · Commit: n/a (repo not git-initialized)
+
+What changed: `option-c-operator-buffer.html` — while editing in the DOCUMENT pane, `Cmd+Enter` (or `Ctrl+Enter`) harvests a prose chunk back to the BENCH. Chunk = current text selection if any, else the paragraph at the cursor (bounded by blank lines). A blue left-edge line marks the paragraph-at-cursor that would be harvested (selection rides its own highlight). The chunk's first sentence becomes the node label, the remainder the body; it lands as a COMMITTED ROOT node. Copy semantics: doc text is left intact and an inline footnote marker is appended to the chunk, matching the doc's existing seed style — a short initialism via `shorthand(label)` (e.g. `[^odt]`), no definition block. (Bench node keeps a full slug id internally; the doc marker is the abbreviation only.) Also escaped `node.label` in `renderBench` for freeform-prose safety. Plan artifacts in `.ai/plan/harvest-to-bench/`.
+
+Pre-work — confirm the server is up (serves this file fresh per request, no restart needed):
+
+```
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3334/
+```
+
+Open the page:
+
+```
+open http://localhost:3334/
+```
+
+Check 1 — paragraph-at-cursor harvest. Right-arrow into DOC, click into a paragraph (no selection). Confirm a blue vertical line runs down the left edge spanning exactly that paragraph.
+
+Check 2 — harvest by paragraph. With the line showing, press Cmd+Enter. Confirm: a new committed (●) root node appears at the bottom of the BENCH whose label is the paragraph's first sentence; the doc paragraph now ends with a short initialism marker like `[^odt]`, matching the seed footnotes. No definition block is added at the doc bottom.
+
+Check 3 — harvest by selection. Select a span across two paragraphs (shift+arrows), press Cmd+Enter. Confirm the selection (not just one paragraph) became the node, and the marker landed at the selection end.
+
+Check 4 — label/body split. Navigate to a harvested node in the BENCH and view detail. Confirm first sentence = label, remainder = body (one-liner ⇒ empty body).
+
+Check 5 — non-destructive. Confirm the original prose still reads intact in the doc (only the footnote marker was added).
+
+---
+
+## Inquiry verbs + dynamic custom verbs (web front-end)
+
+Completed: 2026-06-13 · Session: n/a (inquiry-verbs) · Commit: n/a (repo not git-initialized)
+
+What changed: added six interrogative "inquiry" verbs (clarify/ground/test/trace/stake/follow) to `core/verbs.mjs` as schemas that return questions (results[]) and auto-queue their next move via suggest[]; sequences encoded as `CHAINS` (single source) with next-links derived. Web palette now shows `shorthand · fullname · action`. New vim-style `:` command mode (Space then `:`) in `option-c-operator-buffer.html`: `name,shorthand` defines+saves a verb, bare `name` fires it. Custom verbs persist to a shared registry (`core/custom-verbs.mjs` → `proto/custom-verbs.json`) via new `GET/POST /verbs` routes; web hydrates on load. Verbs now listed in `?` help. Firing is name-only (generic door) — core stores no behavior. NOTE: CLI/TUI can read the registry (`loadCustomVerbs`) but are not yet wired to surface custom verbs.
+
+Pre-work — start the server:
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/.ai/proto
+```
+
+```
+pkill -f "node server.mjs"; node server.mjs
+```
+
+Open http://localhost:3334 (NOT 8787 — unrelated process answers 401 there).
+
+Checklist — inquiry verbs:
+
+- [ ] Focus a node, `Space`, type `clr` — clarify fires; result lands as question nodes (◇), not a claim.
+- [ ] AUGMENT "predicted" panel shows the auto-queued next move (clarify → ground/follow).
+
+```
+WK_MOCK=1 node -e 'import("./core/verbs.mjs").then(async m=>{const r=await m.structure("clarify",["test thought"]);console.log(JSON.stringify(r,null,2))})'
+```
+
+```
+node -e 'import("./core/verbs.mjs").then(m=>console.log(JSON.stringify(m.CHAINS)))'
+```
+
+Checklist — legibility + help:
+
+- [ ] Each AUGMENT verb row reads `clr · clarify · force a definition`.
+- [ ] `?` shows a VERBS column listing every shorthand → name (custom marked `·*`).
+
+Checklist — `:` custom verbs:
+
+- [ ] `Space` then `:` opens a command line; type `branch,brx` + Enter — flashes "saved verb".
+- [ ] Reload — the custom verb persists (hydrated from registry).
+- [ ] `Space`, `:`, type `branch` + Enter on a focused node — fires it.
+
+```
+curl -s -X POST http://localhost:3334/verbs -H 'content-type: application/json' -d '{"name":"branch","shorthand":"brx"}'
+```
+
+```
+curl -s http://localhost:3334/verbs
+```
+
+Reset the registry to clean:
+
+```
+node -e 'import("node:fs").then(fs=>fs.writeFileSync("/Users/god/projects/ai-jank/thought-wright/.ai/proto/custom-verbs.json","[]\n"))'
+```
+
+---
+
+## Stab A — three-column model rebuild (spatial-canvas)
+
+Completed: 2026-06-08 · Session: 9aed95a3 · Commit: n/a (repo not git-initialized)
+
+What changed: rebuilt `.ai/proto-stabs/stab-A/workshop-A.html` onto DOCUMENT (left) | WORKBENCH (middle, committed ●) | QUEUE (right, ephemeral proposals ◦) with the right→left flow. Columns are now fixed in the viewport (no free 2D pan; only vertical scroll-to-current); A's spatial flavor moved inside the columns (depth-indented outline + animated card landing). ENTER = accept on a focused QUEUE proposal (else facets); `p` stays bound as the accept alias. Origin split: HUMAN add/note → WORKBENCH; MODEL verbs → QUEUE. Demote inverse (A-only) and the `[^ref]` orphan guard preserved. Terminology purged (TREE/BENCH → WORKBENCH/QUEUE). No server.mjs / corpus.mjs changes.
+
+Pre-work (start an isolated server on a throwaway corpus — never touch 8788/8789/8790):
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/.ai/proto-stabs/stab-A && PORT=8811 WK_CORPUS=$(mktemp -d) node server.mjs
+```
+
+Checklist (open http://localhost:8811/ in a browser):
+
+- [ ] Three columns render with headers: DOCUMENT (left), ● WORKBENCH (middle), ◦ QUEUE (right)
+- [ ] Press `A`, type a thought, Enter — it lands committed (●) in the WORKBENCH, not the queue (origin split)
+- [ ] Press `A` again for a second seed; `m` on each (navigate with ↑/↓); `Space` then `j` — adjudication lands as a proposal (◦) in the QUEUE
+- [ ] With the QUEUE proposal focused, press ENTER — it moves to the WORKBENCH (●). Reload the page (same corpus): it is still committed in the WORKBENCH (accept survives reload)
+- [ ] `D` mint a doc (DOCUMENT column, left), `←/→` cross columns (DOCUMENT ⇄ WORKBENCH ⇄ QUEUE), `↑/↓` move within a column
+- [ ] Focus a WORKBENCH node, `I` inserts a `[^ref]` into the DOCUMENT; `w` writes prose; `S` (caret on chip) strips the marker
+- [ ] Demote (A-only): focus a committed WORKBENCH node, `d` returns it to the QUEUE (◦); a node referenced by a `[^ref]` is BLOCKED from demote AND discard
+- [ ] Converge loop repeats: `M` clears marks (advertised in footer + `?` HUD), re-seed, re-mark, re-adjudicate with no leftover-mark contamination
+- [ ] `?` HUD lists the three columns, the flow, accept/discard/insert, and column motion
+
+Stop the server when done:
+
+```
+lsof -ti:8811 | xargs kill 2>/dev/null
+```
+
+---
+
+## wk — Workshop stdout CLI on a shared core
+
+Completed: 2026-06-05 · Session: 9aed95a3 · Commit: n/a (repo not git-initialized)
+
+What changed: extracted the one door into `core/verbs.mjs` (sonnet transforms + haiku prediction bridge), added `core/corpus.mjs` (file-per-node corpus) and `bin/wk.mjs` (the CLI), and refactored `server.mjs` to import the shared core. See .ai/plan/wk-cli/.
+
+Pre-work (run once, sets a throwaway corpus):
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/.ai/proto
+export WK_CORPUS=/Users/god/projects/ai-jank/thought-wright/.ai/tmp/wk-review
+```
+
+Checklist:
+
+- [ ] Help shows the verb surface and the corpus path
+
+```
+node bin/wk.mjs help
+```
+
+- [ ] Author a root and two opposed framings (auto-minted ids print)
+
+```
+node bin/wk.mjs add "How should we price the product?"
+```
+```
+node bin/wk.mjs add --parent how-should "Price LOW to win share fast — speed of adoption is the moat."
+```
+```
+node bin/wk.mjs add --parent how-should "Price HIGH to signal value — a premium price selects for serious users."
+```
+
+- [ ] Siblings are unified (both framings list under one parent)
+
+```
+node bin/wk.mjs sibs price-low
+```
+
+- [ ] Adjudicate names a buried crux (not a summary), lands as a proposal, prints address + digest + offers — NOT the full reasoning
+
+```
+node bin/wk.mjs mark price-low && node bin/wk.mjs mark price-high && node bin/wk.mjs adj @
+```
+
+- [ ] The proposal awaits disposition (machine offers; nothing committed)
+
+```
+node bin/wk.mjs inbox
+```
+
+- [ ] Reading content is a separate, deliberate move
+
+```
+node bin/wk.mjs show adj
+```
+
+- [ ] The human strike commits it; inbox then empties
+
+```
+node bin/wk.mjs accept adj && node bin/wk.mjs inbox
+```
+
+- [ ] Fork yields distinct framings as proposal siblings (two-parent DAG visible)
+
+```
+node bin/wk.mjs fork price-high && node bin/wk.mjs kids price-high
+```
+
+- [ ] Prediction bridge offers fitting moves on a node WITHOUT running a verb first (fast model)
+
+```
+node bin/wk.mjs moves price-low
+```
+
+- [ ] Corpus persists as one owned markdown file per node
+
+```
+ls -1 "$WK_CORPUS"
+```
+
+- [ ] Web front-end still serves on the shared core (start, then open http://localhost:8787)
+
+```
+node server.mjs
+```
+
+---
+
+## CLI fix — wk merge verbs were writing empty nodes (consumer drift)
+
+Completed: 2026-06-08 · Session: 9aed95a3-c230-49fa-a4bc-9db88194e1f3 · Commit: n/a (repo not git-initialized)
+
+What changed: `bin/wk.mjs` `runVerb` read the dead `j.result`, but `structure()` returns `{short, sections, results, suggest}`. Every non-fork verb (adj/dst/lens/…) wrote `label: undefined` → `*-undefined-*` nodes with empty bodies. Fix: added a `render(j)` helper (short + sections) for the node body; digest prints from `j.short`. The fork path was already correct (uses `j.results`).
+
+Pre-work (throwaway corpus):
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/.ai/proto && export WK_CORPUS=$(mktemp -d)
+```
+
+- [ ] Seed two opposed framings (auto-minted ids print)
+
+```
+node bin/wk.mjs add "monorepo: atomic cross-cutting commits, one shared toolchain"
+```
+
+- [ ] Adjudicate them — node id is NOT `*-undefined-*`, digest shows a crux, offers list
+
+```
+node bin/wk.mjs add "polyrepo: independent deploys, hard ownership boundaries"
+```
+
+- [ ] (use the two ids printed above)
+
+```
+node bin/wk.mjs adj <id1> <id2>
+```
+
+- [ ] `show` proves the body carries the crux + reconciliation (not empty)
+
+```
+node bin/wk.mjs ls
+```
+
+- [ ] (use the adjudicate-… id from ls)
+
+```
+node bin/wk.mjs show <adjudicate-id>
+```
+
+- [ ] fork still yields 3 framings (no regression)
+
+```
+node bin/wk.mjs fork <id1>
+```
+
+---
+
+## Workshop interface build — items 0–4 (corpus + CLI)
+
+Completed: 2026-06-10 · Session: (current) · Commit: n/a
+
+What changed: `core/corpus.mjs` and `bin/wk.mjs` rewired onto the gelled design from `workshop-interface-design.md`. New: spaces (`wk space new|N|ls`, `--space N`), focus-aware `wk note`, `wk hoist`/`up` subtree view, ephemeral bench layer (`wk bench`, `wk inbox <id>`, `wk promote`, evaporate on `wk rm`), document/projection (`wk doc new|ls|<id>`, `wk insert`, `wk edit`, `wk write` with `$EDITOR` shell-out), marker re-parse (`[>N]` → cross-space ephemeral + flip to `[<N]`), `cast` and `synthesize` verb schemas, cross-space `resolveAny` for marks. Plan: `.ai/plan/workshop-interface/tasks.md` (items 0–4 checked off).
+
+Pre-work:
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/.ai/proto
+export WK_CORPUS=$(mktemp -d)
+```
+
+- [ ] Help shows new commands (space, note, hoist, bench, doc, insert, edit, write)
+
+```
+WK_MOCK=1 node bin/wk.mjs help
+```
+
+- [ ] `note` creates root, then subnode at focus
+
+```
+WK_MOCK=1 node bin/wk.mjs note "seed thought"
+WK_MOCK=1 node bin/wk.mjs note "child thought"
+WK_MOCK=1 node bin/wk.mjs ls
+```
+
+- [ ] Spaces partition (seed in space 1 absent from space 2)
+
+```
+WK_MOCK=1 node bin/wk.mjs space new
+WK_MOCK=1 node bin/wk.mjs ls
+WK_MOCK=1 node bin/wk.mjs space 1
+WK_MOCK=1 node bin/wk.mjs ls
+```
+
+- [ ] Fork → bench (not disk); promote → committed; discard → evaporates
+
+```
+ID=$(WK_MOCK=1 node bin/wk.mjs ls 2>/dev/null | head -1 | awk '{print $2}')
+WK_MOCK=1 node bin/wk.mjs fork $ID
+WK_MOCK=1 node bin/wk.mjs bench
+EPH=$(WK_MOCK=1 node bin/wk.mjs bench 2>/dev/null | head -1 | awk '{print $2}')
+WK_MOCK=1 node bin/wk.mjs promote $EPH
+WK_MOCK=1 node bin/wk.mjs ls
+```
+
+- [ ] Document: new, insert, edit with X-append, marker re-parse
+
+```
+WK_MOCK=1 node bin/wk.mjs doc new "My essay"
+WK_MOCK=1 node bin/wk.mjs insert $ID
+EDITOR='sh -c "echo X >> $1" --' WK_MOCK=1 node bin/wk.mjs edit $ID
+WK_MOCK=1 node bin/wk.mjs show $ID
+```
+
+- [ ] Cross-space synthesize
+
+```
+WK_MOCK=1 node bin/wk.mjs mark $ID
+WK_MOCK=1 node bin/wk.mjs space new
+WK_MOCK=1 node bin/wk.mjs note "space 2 concept"
+ID2=$(WK_MOCK=1 node bin/wk.mjs ls 2>/dev/null | awk '{print $2}')
+WK_MOCK=1 node bin/wk.mjs mark $ID2
+WK_MOCK=1 node bin/wk.mjs syn @
+WK_MOCK=1 node bin/wk.mjs bench
+```
+
+---
+
+## Three-stab web bake-off — build, user-monkey, fixes
+
+Completed: 2026-06-08 · Session: 9aed95a3-c230-49fa-a4bc-9db88194e1f3 · Commit: n/a
+
+What this is: three divergent web interpretations of the gelled design over a shared substrate (A spatial-canvas, B modal-buffer, C projection-cockpit), cold user-monkeyed via headless Chrome, then mechanically fixed + two user-decided design changes (demote inverse on A; hybrid space-membership persistence on all 3). All three are runnable and `usableNow`. This is a bake-off, not a down-select — no winner picked.
+
+Docs: synthesis `.ai/explore/workshop-3-stabs-synthesis.md`; usability `.ai/tests/user-monkey-stabs-summary.md`; fix logs `.ai/tests/user-monkey-fixes-applied.md` and `.ai/tests/workshop-design-fixes-applied.md`.
+
+- [ ] Drive stab A (run, then open http://localhost:8788/)
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/.ai/proto-stabs/stab-A && PORT=8788 WK_CORPUS=/tmp/wkA-drive node server.mjs
+```
+
+- [ ] Drive stab B (run, then open http://localhost:8789/)
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/.ai/proto-stabs/stab-B && PORT=8789 WK_CORPUS=/tmp/wkB-drive node server.mjs
+```
+
+- [ ] Drive stab C (run, then open http://localhost:8790/)
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/.ai/proto-stabs/stab-C && PORT=8790 WK_CORPUS=/tmp/wkC-drive node server.mjs
+```
+
+Open watch-points (non-blocking, no inviolate breach): A — marks hijack focus / no keyboard clear-all; A — same-day workspace ordering non-deterministic; C — arrow/`?` hint only in the boot flash, not persistent chrome.
+
+---
+
+## src/ elevation + cancel/sweep-mark/lineage/define-verb batch (core + server + web)
+
+Completed: 2026-06-21 · Session: 4900fce8-0308-4e29-b23e-02017257df25 · (no commit — not a git repo)
+
+What changed:
+- **Codebase elevated to `src/`.** The runnable prototype moved from `.ai/proto` + `.ai/brainstorm/option-c-operator-buffer.html` into a flat `src/` tree (`src/core`, `src/bin`, `src/server.mjs`, `src/web/option-c-operator-buffer.html`); originals trashed.
+- **`x` cancels an in-flight job.** On a pending (pulsing ◇) verb node, pressing `x` aborts the in-flight model request (AbortController), evaporates the node, flashes "x: cancelled …", and lands NO error node.
+- **Ctrl+↑/↓ (or Ctrl+J/K) sweep-mark.** Holding Ctrl while pressing ↑/↓ (or J/K) navigates AND marks both the origin and destination node, building a contiguous run of marks; the mark-set counter climbs. Shift+↑/↓ still reorders siblings (unchanged).
+- **Yellow lineage dot.** A node produced from 2+ marked operands stores its operand ids in a `from` field. When you focus such a node, its immediate predecessor nodes show a gold ● dot (`.bn-pred`). Single-operand results intentionally show no dot.
+- **Define-verb reachability fix.** `:` now opens the verb command line directly from HUMAN mode (previously it only worked inside AUGMENT, which was hard-blocked on an empty board). Server-side save errors are now surfaced ("save failed: <reason>") instead of a blank message, and comma-less input hints the define syntax. Backend persistence (POST /verbs → custom-verbs.json → re-hydrate on boot) was already healthy.
+
+App file: `src/web/option-c-operator-buffer.html` (served per-request — no restart needed for HTML edits). Server default port 3334.
+
+GOTCHA: open http://localhost:3334 — NOT http://127.0.0.1:3334. An unrelated proto-buddy plugin squats on IPv4 127.0.0.1:3334; our server binds IPv6/localhost.
+
+### Feature 1 — src/ elevation
+
+What changed: prototype moved into a flat `src/` tree; originals trashed.
+
+Pre-work — boot the server from src/:
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/src && /opt/homebrew/bin/node server.mjs
+```
+
+- [ ] Server boots from `src/` and serves the page (200, ~82000 bytes):
+
+```
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3334/
+```
+
+```
+curl -s http://localhost:3334/ | wc -c
+```
+
+- [ ] CLI imports resolve from src/:
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/src && /opt/homebrew/bin/node bin/wk.mjs help
+```
+
+### Feature 2 — `x` cancels an in-flight job
+
+What changed: `x` on a pulsing ◇ verb node aborts the model request, evaporates the node, flashes "x: cancelled …", lands no error node.
+
+- [ ] Start the server (open http://localhost:3334 NOT 127.0.0.1):
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/src && /opt/homebrew/bin/node server.mjs
+```
+
+- [ ] In the browser: Space (enter AUGMENT), fire a slow verb (e.g. `fork`), then press `x` on the pulsing ◇ node while it is still running. Confirm: the node disappears cleanly, "x: cancelled …" flashes, and NO error node lands.
+
+### Feature 3 — Ctrl+↑/↓ (or Ctrl+J/K) sweep-mark
+
+What changed: Ctrl+↑/↓ (or Ctrl+J/K) navigates AND marks both origin and destination, building a contiguous run; mark-set counter climbs. Shift+↑/↓ still reorders siblings.
+
+NOTE: on macOS Ctrl+arrows may be intercepted by Mission Control / App Exposé — if so, use Ctrl+J/K.
+
+- [ ] Start the server (open http://localhost:3334 NOT 127.0.0.1):
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/src && /opt/homebrew/bin/node server.mjs
+```
+
+- [ ] In the browser: with several nodes on the bench, hold Ctrl and press ↓ a few times (or Ctrl+J if arrows are intercepted). Confirm each step both moves focus AND marks the node it leaves and the node it lands on, building a contiguous run; the mark-set counter climbs with each step.
+- [ ] Confirm Shift+↑/↓ still reorders siblings (unchanged behavior).
+
+### Feature 4 — Yellow lineage dot
+
+What changed: a result from 2+ marked operands stores operand ids in `from`; focusing it shows a gold ● dot (`.bn-pred`) on its immediate predecessors. Single-operand results show no dot.
+
+- [ ] Start the server (open http://localhost:3334 NOT 127.0.0.1):
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/src && /opt/homebrew/bin/node server.mjs
+```
+
+- [ ] In the browser: mark 2+ nodes (`m`, or Ctrl-sweep), fire a multi-operand verb (`adjudicate` / `synthesize`), then focus the result. Confirm the source operand nodes show the gold ● dot.
+- [ ] Fire a single-operand verb and focus its result. Confirm NO gold dot appears (intentional).
+
+### Feature 5 — Define-verb reachability fix
+
+What changed: `:` opens the verb command line directly from HUMAN mode (no longer AUGMENT-gated); save errors surface as "save failed: <reason>"; comma-less input hints the define syntax. Backend persistence was already healthy.
+
+- [ ] Start the server (open http://localhost:3334 NOT 127.0.0.1):
+
+```
+cd /Users/god/projects/ai-jank/thought-wright/src && /opt/homebrew/bin/node server.mjs
+```
+
+- [ ] In the browser on an empty board (HUMAN mode): press `:`, type `branch, br, split into branches`, Enter. Confirm the verb saves (no blank error).
+- [ ] Reload the page and confirm the custom verb persists.
+- [ ] Curl check — POST a custom verb directly:
+
+```
+curl -s -X POST http://localhost:3334/verbs -H 'content-type: application/json' -d '{"name":"branch","shorthand":"br","action":"split into branches"}'
+```
+
+- [ ] Confirm it reads back from the registry (expect the `branch`/`br` entry):
+
+```
+curl -s http://localhost:3334/verbs
+```
+
+- [ ] Reset the registry to clean afterward:
+
+```
+/opt/homebrew/bin/node -e 'import("node:fs").then(fs=>fs.writeFileSync("/Users/god/projects/ai-jank/thought-wright/src/custom-verbs.json","[]\n"))'
+```
+
+---
+
+# Writing-synthesis prose poke (compile + stitch)
+date: 2026-06-22 · commit: n/a (no git) · session: writing-synthesis-prose-poke-0622
+
+Cheapest cut from the writing-synthesis explore-latent cycle: `compile` (pure projection) + `stitch` (transitions-only offers). Resolves the inviolate-#3 gate.
+
+## Pre-work
+```
+cd /Users/god/projects/ai-jank/thought-wright/src
+export WK_CORPUS=/Users/god/projects/ai-jank/thought-wright/.ai/proto-stabs/stab-A/corpus
+NODE=/opt/homebrew/bin/node    # nvm shim recurses; use the real binary
+```
+
+## Checklist
+
+- [ ] compile renders a subtree to clean markdown (question heading → three framing paragraphs)
+```
+$NODE bin/wk.mjs compile what-is-the-right-fjf9 --all
+```
+
+- [ ] compile is provably pure — every prose line is verbatim from a node body, no model bytes
+```
+$NODE --input-type=module -e 'import * as C from "/Users/god/projects/ai-jank/thought-wright/src/core/corpus.mjs"; const {markdown}=C.compileSubtree("what-is-the-right-fjf9",{all:true}); const bodies=C.allNodes().map(n=>(n.label||"").trim()); const lines=markdown.split("\n").filter(l=>l.trim()&&!l.startsWith("#")); console.log(lines.every(l=>bodies.some(b=>b.includes(l.trim())))?"PURE":"IMPURE");'
+```
+
+- [ ] stitch produces N-1 transition offers that land on the bench (◇), never in the prose
+```
+$NODE bin/wk.mjs stitch fork-bottoms-up-viral-y6lx fork-infrastructure-capture-the-4z00 fork-contributor-compounding-the-zl75
+$NODE bin/wk.mjs bench
+```
+
+- [ ] grep-purity: no transition byte appears in the compiled doc (substitute your own transition fingerprint)
+```
+$NODE bin/wk.mjs compile what-is-the-right-fjf9 --all | grep -c "land-grab"   # expect 0
+```
+
+- [ ] arity guard: stitch refuses a single node
+```
+$NODE bin/wk.mjs stitch fork-bottoms-up-viral-y6lx    # expect: "stitch needs 2+ nodes"
+```
+
+- [ ] cleanup test ephemerals from the fixture bench when done
+```
+for id in $($NODE bin/wk.mjs bench | awk '{print $2}'); do $NODE bin/wk.mjs rm "$id"; done
+```
+
+## Files touched
+- src/core/corpus.mjs — `compileSubtree()`
+- src/core/verbs.mjs — `stitch` VERBS row + schema + mock
+- src/bin/wk.mjs — `compile` case, `stitch` in results-lander, help lines
+
+## stitch wired into web HUD (2026-06-22 · session: writing-synthesis-prose-poke-0622)
+
+- [ ] reload http://localhost:3334 (HTML is served fresh; no restart needed)
+- [ ] create/have 2+ nodes; press `m` on each to mark them (mark order doesn't matter — stitch sorts by reading order)
+- [ ] press `Space` to cross into AUGMENT; `stitch` appears under **Combine** (only when 2+ marked)
+- [ ] fire it — N-1 transition nodes land as ephemeral offers (status:ephemeral), disposed of like any verb output
+- [ ] verify server path directly:
+```
+curl -s -X POST http://localhost:3334/structure -H 'content-type: application/json' \
+  -d '{"verb":"stitch","inputs":["frag one","frag two","frag three"]}' | /opt/homebrew/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).results))'
+```
+- Files: web/option-c-operator-buffer.html (VERB_DESC + VERB_SECTIONS + stitch-order sort in execVerb)
+
+## Settings under ? — swap doc/outline sides (2026-06-22 · session: writing-synthesis-prose-poke-0622)
+
+- [ ] reload http://localhost:3334
+- [ ] press `?` — overlay shows a new **SETTINGS** section: `w  swap doc / outline sides`
+- [ ] with `?` open, press `w` — panes swap (outline ↔ doc); flash confirms; divider moves with them
+- [ ] press `w` again — restores; press `?` to close
+- [ ] reload the page — swapped state persists (localStorage `wk_panes_swapped`)
+- [ ] `w` does nothing when `?` is closed or while in AUGMENT (gated `helpOpen && !augMode`)
+- Files: web/option-c-operator-buffer.html (CSS `.split.swapped`, SETTINGS help row, `panesSwapped` state, `applyPanesSwap()`, keydown `w` branch, init restore)
+- Note: verified via syntax-parse + served-HTML grep; the live keypress path was not driven headlessly.

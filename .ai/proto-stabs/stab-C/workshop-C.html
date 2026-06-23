@@ -1,0 +1,1079 @@
+<!doctype html>
+<!--
+  workshop-C.html — Stab C front-end: the PROJECTION-COCKPIT on the THREE-COLUMN MODEL.
+  One line: DOCUMENT (left, the linear deliverable) · WORKBENCH (middle, your committed material ●) · QUEUE (right, ephemeral model offers ◦).
+  Responsibilities:
+    - Three-column keyboard-only cockpit; Tab cycles DOCUMENT → WORKBENCH → QUEUE; the document is the deliverable, the workbench is your kept supply, the queue is the accept-gate for machine offers
+    - Right→left flow: LLM output → QUEUE → ENTER accepts the focused item → WORKBENCH (promote, persisted) → i/I inserts a [^ref] → DOCUMENT → write+strip
+    - Origin split: HUMAN add/note → WORKBENCH directly (your material, committed); MODEL verbs (fork/cast/adjudicate/distill/synth) → output(s) into the QUEUE (proposals)
+    - Workspaces (kind:workspace roots) + documents (kind:document nodes) as conventions over the flat corpus
+    - The marker protocol ([^id] guidepost / [>N] send / [<N] backlink), web-native, no vim — textarea WRITE state + parsed OUTLINE state
+    - insert = a [^id] REFERENCE only, never AI content; guideposts counter -> the structural completion signal
+    - accept is HUMAN-invoked (ENTER on the focused queue item); nothing commits through inaction (inviolate #1)
+    - REAL persistence via the corpus-HTTP routes only (accept/promote + document body survive reload)
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Workshop · Stab C — Projection-Cockpit</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#11161d; --panel2:#0a0e13; --line:#222c38; --line2:#2d3a4a;
+    --ink:#c9d4e0; --dim:#6b7886; --dimmer:#48535f; --accent:#6ea8fe; --accent2:#7ee0c0;
+    --human:#8bd450; --augment:#ffb454; --prop:#c792ea; --mark:#ff7eb6; --chip:#1c2630;
+    --warn:#ff6b6b; --ok:#7ee0c0;
+    --mono:"SF Mono",ui-monospace,"Cascadia Code",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--ink);font-family:var(--mono);font-size:13.5px;line-height:1.5;overflow:hidden}
+  #app{display:flex;flex-direction:column;height:100vh}
+
+  /* ---- top status bar ---- */
+  #bar{display:flex;align-items:center;gap:14px;padding:6px 12px;background:var(--panel2);border-bottom:1px solid var(--line);font-size:12px;flex:0 0 auto;white-space:nowrap;overflow:hidden}
+  #bar .seg{display:flex;align-items:center;gap:6px}
+  #bar .k{color:var(--dim)}
+  .pill{padding:1px 8px;border-radius:10px;font-weight:600;letter-spacing:.3px}
+  .pill.human{background:rgba(139,212,80,.14);color:var(--human)}
+  .pill.augment{background:rgba(255,180,84,.16);color:var(--augment)}
+  .pill.focus{background:rgba(110,168,254,.16);color:var(--accent)}
+  .pill.write{background:rgba(126,224,192,.14);color:var(--accent2)}
+  .pill.outline{background:rgba(199,146,234,.16);color:var(--prop)}
+  #ws-list{color:var(--dim)}
+  #ws-list b{color:var(--accent)}
+  #flash{margin-left:auto;color:var(--accent2);font-weight:600;max-width:42ch;overflow:hidden;text-overflow:ellipsis}
+  #flash.err{color:var(--warn)}
+
+  /* ---- three columns: DOCUMENT | WORKBENCH | QUEUE ---- */
+  #panes{display:flex;flex:1 1 auto;min-height:0}
+  .pane{display:flex;flex-direction:column;min-width:0;min-height:0}
+  #doc-pane{flex:1 1 44%;border-right:1px solid var(--line)}
+  #work-pane{flex:1 1 30%;border-right:1px solid var(--line)}
+  #queue-pane{flex:1 1 26%}
+  .pane.focused{background:var(--panel)}
+  .pane-head{display:flex;align-items:center;gap:8px;padding:5px 12px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--dim);flex:0 0 auto;text-transform:uppercase;letter-spacing:1px}
+  .pane-head .name{color:var(--ink);font-weight:700}
+  .pane.focused .pane-head .name{color:var(--accent)}
+  .pane-body{flex:1 1 auto;overflow:auto;padding:10px 12px}
+  /* per-column persistent footer (advertise motion + keys cold, not gated behind ?) */
+  .col-foot{flex:0 0 auto;padding:5px 10px;border-top:1px solid var(--line);font-size:10.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .col-foot kbd{background:var(--chip);border:1px solid var(--line2);border-radius:3px;padding:0 4px;color:var(--ink);font-size:10px}
+  .pane.focused .col-foot{color:var(--ink)}
+
+  /* ---- DOC pane ---- */
+  #doc-write{display:flex;flex-direction:column;height:100%}
+  #doc-textarea{flex:1 1 auto;width:100%;background:transparent;border:none;outline:none;resize:none;color:var(--ink);font-family:var(--mono);font-size:14px;line-height:1.7;padding:4px 2px;white-space:pre-wrap;word-break:break-word}
+  #doc-textarea::placeholder{color:var(--dimmer)}
+  #doc-outline{height:100%}
+  .out-row{padding:2px 4px;border-radius:4px;cursor:default;white-space:pre-wrap;word-break:break-word}
+  .out-row.sel{background:rgba(110,168,254,.30);outline:1px solid var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+  .out-ref{color:var(--accent)}
+  .out-prose{color:var(--dim)}
+  .out-empty{color:var(--dimmer);font-style:italic}
+  .chip{display:inline;padding:0 5px;border-radius:4px;background:var(--chip);font-size:.92em}
+  .chip.ref{color:var(--accent);border:1px solid var(--line2)}
+  .chip.send{color:var(--augment);border:1px solid rgba(255,180,84,.4)}
+  .chip.back{color:var(--prop);border:1px solid rgba(199,146,234,.4)}
+  #doc-foot{flex:0 0 auto;padding:5px 12px;border-top:1px solid var(--line);font-size:11.5px;color:var(--dim);display:flex;gap:14px;align-items:center}
+  #guide-count.done{color:var(--ok);font-weight:700}
+  #guide-count.has{color:var(--augment)}
+
+  /* ---- WORKBENCH (committed ●) + QUEUE (proposal ◦) share the row chrome ---- */
+  .col-row{display:flex;gap:8px;align-items:baseline;padding:4px 6px;border-radius:5px;border:1px solid transparent;margin-bottom:3px}
+  .col-row.sel{background:rgba(110,168,254,.32);border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+  .col-row.proposal{border-left:3px solid var(--prop)}      /* QUEUE: ephemeral offer */
+  .col-row.committed{border-left:3px solid var(--accent2)}  /* WORKBENCH: kept material */
+  /* the accept-default cue: the focused queue item is the one ENTER lands */
+  #queue-pane.focused .col-row.sel{border-color:var(--accent2);box-shadow:inset 3px 0 0 var(--accent2)}
+  .col-row.pending{animation:pulse 1.1s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+  .col-row .badge{flex:0 0 auto;font-size:11px;color:var(--dim)}
+  .col-row .mk{flex:0 0 auto;color:var(--mark);width:1.2ch;text-align:center}
+  .col-row .schema{flex:0 0 auto;font-size:10.5px;color:var(--prop);padding:0 4px;border:1px solid rgba(199,146,234,.3);border-radius:3px}
+  .col-row .xspace{flex:0 0 auto;font-size:10.5px;color:var(--prop)}
+  .col-row .lbl{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+  .col-empty{color:var(--dimmer);font-style:italic;padding:8px 4px}
+
+  /* ---- inline input prompt ---- */
+  #prompt{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);width:min(720px,86vw);background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:10px 12px;box-shadow:0 8px 40px rgba(0,0,0,.6);display:none;z-index:40}
+  #prompt.on{display:block}
+  #prompt label{display:block;color:var(--accent);font-size:11px;margin-bottom:6px;text-transform:uppercase;letter-spacing:1px}
+  #prompt input{width:100%;background:var(--panel2);border:1px solid var(--line2);border-radius:5px;color:var(--ink);font-family:var(--mono);font-size:14px;padding:7px 9px;outline:none}
+  #prompt input:focus{border-color:var(--accent)}
+  #prompt .hint{margin-top:6px;color:var(--dim);font-size:11px}
+
+  /* ---- HUD (fading heads-up, offer-only) ---- */
+  #hud{position:fixed;right:14px;bottom:14px;width:min(380px,40vw);background:var(--panel);border:1px solid var(--line2);border-radius:8px;padding:10px 12px;box-shadow:0 6px 30px rgba(0,0,0,.5);display:none;z-index:30;font-size:12px}
+  #hud.on{display:block}
+  #hud h4{margin:0 0 6px;color:var(--dim);font-size:10.5px;text-transform:uppercase;letter-spacing:1px;font-weight:700}
+  #hud .offer{padding:2px 0;color:var(--ink)}
+  #hud .offer b{color:var(--accent2)}
+  #hud .offer .why{color:var(--dim)}
+  #hud .keys{margin-top:8px;padding-top:8px;border-top:1px solid var(--line);color:var(--dim);line-height:1.7}
+  #hud .keys kbd{background:var(--chip);border:1px solid var(--line2);border-radius:3px;padding:0 4px;color:var(--ink);font-size:11px}
+
+  /* doc switcher overlay reuses prompt look */
+  .switch-row{padding:3px 4px;color:var(--ink)}
+  .switch-row .num{color:var(--augment);font-weight:700;width:2ch;display:inline-block}
+  .switch-row .sid{color:var(--dim)}
+  .switch-row.active{color:var(--accent)}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="bar">
+    <span class="seg"><span class="k">mode</span><span id="mode-pill" class="pill human">HUMAN</span></span>
+    <span class="seg"><span class="k">focus</span><span id="focus-pill" class="pill focus">WORKBENCH</span></span>
+    <span class="seg"><span class="k">doc</span><span id="docstate-pill" class="pill outline">OUTLINE</span></span>
+    <span class="seg"><span class="k">ws</span><span id="ws-list">—</span></span>
+    <span id="flash"></span>
+  </div>
+  <div id="panes">
+    <div id="doc-pane" class="pane">
+      <div class="pane-head"><span class="name">DOCUMENT</span><span id="doc-title">—</span><span style="margin-left:auto" id="doc-statelabel">outline</span></div>
+      <div class="pane-body" id="doc-body">
+        <div id="doc-outline"></div>
+        <div id="doc-write" style="display:none">
+          <textarea id="doc-textarea" spellcheck="false" placeholder="write your prose here — metabolize each [^id] guidepost into your own words, then Backspace over the token to strip it"></textarea>
+        </div>
+      </div>
+      <div id="doc-foot">
+        <span id="guide-count">guideposts: 0</span>
+        <span id="send-count"></span>
+        <span style="margin-left:auto;color:var(--dimmer)" id="doc-hint">\\ toggle write/outline · Tab → workbench</span>
+      </div>
+    </div>
+    <div id="work-pane" class="pane focused">
+      <div class="pane-head"><span class="name">WORKBENCH</span><span id="work-scope">committed ●</span><span style="margin-left:auto" id="work-count"></span></div>
+      <div class="pane-body" id="work-body"></div>
+      <div class="col-foot" id="work-foot"></div>
+    </div>
+    <div id="queue-pane" class="pane">
+      <div class="pane-head"><span class="name">QUEUE</span><span id="queue-scope">offers ◦</span><span style="margin-left:auto" id="queue-count"></span></div>
+      <div class="pane-body" id="queue-body"></div>
+      <div class="col-foot" id="queue-foot"></div>
+    </div>
+  </div>
+</div>
+
+<div id="prompt">
+  <label id="prompt-label">input</label>
+  <input id="prompt-input" autocomplete="off" spellcheck="false" />
+  <div class="hint" id="prompt-hint">Enter to commit · Esc to cancel</div>
+</div>
+
+<div id="hud">
+  <h4>offers (press to invoke — never fires on its own)</h4>
+  <div id="hud-offers"></div>
+  <div class="keys" id="hud-keys"></div>
+</div>
+
+<script type="module">
+/* =====================================================================
+   STAB C — projection-cockpit. All state is front-end; persistence is
+   ONLY via the corpus-HTTP routes. Conventions over the flat corpus:
+     kind:workspace  = a top-level root (a clean slate)
+     kind:document   = a node whose BODY holds the marker-bearing prose
+     everything else = a node (note / proposal / verb output)
+   ===================================================================== */
+
+const $ = s => document.querySelector(s);
+const api = async (path, opts) => {
+  const r = await fetch(path, opts);
+  if (!r.ok) { let e; try { e = (await r.json()).error; } catch {} throw new Error(e || `${r.status} ${path}`); }
+  return r.status === 204 ? null : r.json();
+};
+const post = (path, body) => api(path, { method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(body||{}) });
+const del  = (path) => api(path, { method:"DELETE" });
+
+// ---------- app state ----------
+const S = {
+  mode: "HUMAN",            // HUMAN | AUGMENT
+  focus: "WORKBENCH",       // DOC | WORKBENCH | QUEUE  (three columns, Tab cycles)
+  docState: "OUTLINE",      // WRITE | OUTLINE  (only meaningful when focus===DOC)
+  workspaces: [],           // [{id,label}]  kind:workspace nodes, creation order (may include a synthetic "unfiled" slate)
+  activeWs: null,           // workspace node id
+  defaultWs: null,          // workspace that unowned (back-compat) nodes default into — view-only, never written
+  documents: [],            // [{id,label}]  kind:document nodes in active ws
+  activeDoc: null,          // document node id
+  work: [],                 // WORKBENCH rows — committed material (status!=='proposal') in active ws
+  workSel: 0,               // index into work
+  queue: [],                // QUEUE rows — ephemeral model offers (status==='proposal') in active ws
+  queueSel: 0,              // index into queue
+  outlineSel: 0,            // index into parsed projection rows
+  hoistRoot: null,          // when hoisted, workbench shows kids of this node
+  allNodes: [],             // last full corpus snapshot
+  marks: [],                // global mark id set (marks live on committed WORKBENCH material)
+  pending: new Set(),       // ids of nodes the model is producing (pulse)
+  chord: null,              // pending g-chord etc.
+  switcher: null,           // {kind:'doc'|'ws', rows:[...]} when a switcher is open
+  lastOffers: [],           // suggest[] from last transform (HUD)
+  lastCaret: 0,             // remembered caret offset in the doc body (for workbench-side insert)
+};
+
+// ---------- marker protocol parsing (the centerpiece, syntactic only) ----------
+// [^id]  guidepost (ref)   [>N]  pending send   [<N]  backlink / provenance badge
+const RE_REF  = /\[\^([a-zA-Z0-9_-]+)\]/g;
+const RE_SEND = /\[>(\d+)\]/g;
+const RE_BACK = /\[<([0-9,]+)\]/g;
+function countMarkers(body){
+  const refs  = (body.match(/\[\^[a-zA-Z0-9_-]+\]/g)||[]).length;
+  const sends = (body.match(/\[>\d+\]/g)||[]).length;
+  const backs = (body.match(/\[<[0-9,]+\]/g)||[]).length;
+  return { refs, sends, backs };
+}
+// split a body into projection rows: each non-blank line is a row; depth = leading 2-space units.
+function parseProjection(body){
+  const rows = [];
+  for (const raw of (body||"").split("\n")) {
+    if (raw.trim() === "") { rows.push({ blank:true, raw, depth:0, refs:[] }); continue; }
+    const indent = (raw.match(/^ */)[0].length);
+    const depth = Math.floor(indent/2);
+    const refs = [...raw.matchAll(RE_REF)].map(m=>m[1]);
+    rows.push({ blank:false, raw, text: raw.trim(), depth, refs });
+  }
+  return rows;
+}
+// escape for HTML
+const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+// render a line's markers into chips for the OUTLINE view
+function renderMarkers(line){
+  let html = esc(line);
+  html = html.replace(/\[\^([a-zA-Z0-9_-]+)\]/g, (m,id)=>{
+    const n = S.allNodes.find(x=>x.id===id);
+    const lbl = n ? truncate(n.label, 40) : id;
+    return `<span class="chip ref" title="${esc(id)}">^${esc(lbl)}</span>`;
+  });
+  html = html.replace(/\[&gt;(\d+)\]/g, (m,n)=>`<span class="chip send">&gt;${n}</span>`);
+  html = html.replace(/\[&lt;([0-9,]+)\]/g, (m,n)=>`<span class="chip back">&lt;${n}</span>`);
+  return html;
+}
+const truncate = (s,n)=> (s||"").length>n ? (s||"").slice(0,n-1)+"…" : (s||"");
+
+// ---------- workspace / membership helpers ----------
+// Membership = which workspace a node belongs to. It is OWNED BY THE CORPUS: a node's
+// home is the kind:workspace at the root of its parent chain (persisted parent/parents
+// edges, not localStorage). This survives a fresh browser session by construction.
+const SYNTH_WS = "__unfiled__";   // in-memory only; never written to the corpus
+// the workspace a node belongs to = the kind:workspace at the root of its parent chain.
+function rootWorkspaceOf(node, byId){
+  let cur = node, guard = 0;
+  while (cur && guard++ < 64) {
+    if (cur.kind === "workspace") return cur.id;
+    const pid = cur.parent || (cur.parents && cur.parents[0]);
+    if (!pid) return null;
+    cur = byId[pid];
+  }
+  return null;
+}
+// BACK-COMPAT: a node written before membership existed (or a B-era node whose space tag
+// lived only in cleared localStorage) has NO workspace ancestor → rootWorkspaceOf is null.
+// Default such GENUINELY-UNOWNED nodes to the first workspace (S.defaultWs) at compute time,
+// VIEW-ONLY — never rewrite the file. This is NOT the B collapse bug: B lost membership for
+// KNOWN members; here every member with a real parent chain keeps its own root, and only
+// truly-homeless legacy nodes fall back so they stay visible instead of vanishing on disk.
+function membershipOf(node, byId){ return rootWorkspaceOf(node, byId) ?? S.defaultWs; }
+const isSynthWs = ()=> S.activeWs===SYNTH_WS;
+function wsIndex(wsId){ return S.workspaces.findIndex(w=>w.id===wsId); }
+
+// ---------- data refresh ----------
+async function refresh(){
+  const nodes = await api("/nodes");
+  S.allNodes = nodes;
+  const byId = Object.fromEntries(nodes.map(n=>[n.id,n]));
+  const realWs = nodes.filter(n=>n.kind==="workspace")
+                      .sort((a,b)=> (a.created||"").localeCompare(b.created||"") || a.id.localeCompare(b.id));
+  // BACK-COMPAT scenario B: corpus has nodes but ZERO workspace (e.g. a B-era corpus whose
+  // space tags lived only in cleared localStorage). Synthesize an in-memory "unfiled" slate
+  // so those legacy nodes stay visible rather than vanishing under "no workspace". This is
+  // view-only — nothing is written; the moment the user runs g w, the synthetic disappears
+  // and the unowned nodes default into the real workspace, consistently across reload.
+  const homeless = nodes.some(n=> n.kind!=="workspace" && n.kind!=="document" && rootWorkspaceOf(n,byId)===null);
+  S.workspaces = (realWs.length===0 && homeless)
+    ? [{ id:SYNTH_WS, label:"unfiled (legacy — g w to file)", kind:"workspace" }]
+    : realWs;
+  // unowned (back-compat) nodes default into the FIRST workspace, view-only
+  S.defaultWs = S.workspaces[0]?.id || null;
+  if (!S.activeWs || !(byId[S.activeWs] || S.activeWs===SYNTH_WS)) S.activeWs = S.workspaces[0]?.id || null;
+
+  // documents in active ws (membershipOf folds back-compat orphans into the default slate)
+  S.documents = nodes.filter(n=>n.kind==="document" && membershipOf(n,byId)===S.activeWs)
+                     .sort((a,b)=> (a.created||"").localeCompare(b.created||"") || a.id.localeCompare(b.id));
+  if (!S.activeDoc || !byId[S.activeDoc] || membershipOf(byId[S.activeDoc],byId)!==S.activeWs)
+    S.activeDoc = S.documents[S.documents.length-1]?.id || null;
+
+  // members = nodes belonging to active ws, excluding the workspace root + document nodes (docs live in DOC pane).
+  // membershipOf folds back-compat orphans into the default slate — DO NOT change this; it is the persistence preserve item.
+  let members = nodes.filter(n=> n.id!==S.activeWs && n.kind!=="document" && membershipOf(n,byId)===S.activeWs);
+  if (S.hoistRoot) {
+    const hoisted = new Set(descendants(S.hoistRoot, nodes));
+    members = members.filter(n=>hoisted.has(n.id));
+  }
+  const byCreated = (a,b)=> (a.created||"").localeCompare(b.created||"") || a.id.localeCompare(b.id);
+  // attach cross-space provenance badge
+  members.forEach(n=>{
+    const home = membershipOf(n, byId);
+    n._xspace = (home && home!==S.activeWs) ? (wsIndex(home)+1) : null;
+  });
+  // ORIGIN SPLIT made visible: committed → WORKBENCH (middle, ●), proposals → QUEUE (right, ◦).
+  S.work  = members.filter(n=> n.status!=="proposal").sort(byCreated);
+  S.queue = members.filter(n=> n.status==="proposal").sort(byCreated);
+  if (S.workSel  >= S.work.length)  S.workSel  = Math.max(0, S.work.length-1);
+  if (S.queueSel >= S.queue.length) S.queueSel = Math.max(0, S.queue.length-1);
+
+  S.marks = (await api("/marks")).marks || [];
+  render();
+}
+function descendants(rootId, nodes){
+  const out = [rootId]; const stack=[rootId];
+  while (stack.length){
+    const cur = stack.pop();
+    for (const n of nodes) if ((n.parent===cur || (n.parents||[]).includes(cur)) && !out.includes(n.id)){ out.push(n.id); stack.push(n.id); }
+  }
+  return out;
+}
+const activeDocNode = ()=> S.allNodes.find(n=>n.id===S.activeDoc) || null;
+const docBody = ()=> activeDocNode()?.label || "";
+
+// ---------- render ----------
+function render(){
+  // status bar
+  $("#mode-pill").className = "pill "+(S.mode==="AUGMENT"?"augment":"human");
+  $("#mode-pill").textContent = S.mode;
+  $("#focus-pill").textContent = S.focus;
+  $("#docstate-pill").className = "pill "+(S.docState==="WRITE"?"write":"outline");
+  $("#docstate-pill").textContent = S.docState;
+  $("#doc-pane").classList.toggle("focused", S.focus==="DOC");
+  $("#work-pane").classList.toggle("focused", S.focus==="WORKBENCH");
+  $("#queue-pane").classList.toggle("focused", S.focus==="QUEUE");
+  $("#ws-list").innerHTML = S.workspaces.length
+    ? S.workspaces.map((w,i)=> (w.id===S.activeWs?`<b>${i+1}:${esc(truncate(w.label,14))}</b>`:`${i+1}:${esc(truncate(w.label,14))}`)).join("  ")
+    : "— (g w to create)";
+
+  // ---- DOC ----
+  const doc = activeDocNode();
+  $("#doc-title").textContent = doc
+    ? truncate(doc.label.split("\n")[0]||doc.id, 40)
+    : (S.focus==="DOC" ? "(no document — \\ to write)" : "(no document — Tab here, then \\ to write)");
+  // footer hint is focus-aware: \\/D only fire when focus is in the DOCUMENT pane
+  $("#doc-hint").textContent = S.focus==="DOC"
+    ? "\\ toggle write/outline · Tab → WORKBENCH"
+    : "Tab → DOCUMENT to write";
+  $("#doc-statelabel").textContent = S.docState.toLowerCase();
+  const body = docBody();
+  const { refs, sends } = countMarkers(body);
+  const gc = $("#guide-count");
+  gc.textContent = refs>0 ? `guideposts: ${refs}` : "✓ no guideposts — metabolized";
+  gc.className = refs>0 ? "has" : (body.trim()? "done":"");
+  $("#send-count").textContent = sends>0 ? `pending sends: ${sends}` : "";
+
+  if (S.focus==="DOC" && S.docState==="WRITE"){
+    $("#doc-outline").style.display="none";
+    $("#doc-write").style.display="flex";
+    const ta = $("#doc-textarea");
+    if (ta.value !== body) ta.value = body;
+    if (document.activeElement !== ta) ta.focus();
+  } else {
+    $("#doc-write").style.display="none";
+    $("#doc-outline").style.display="block";
+    renderOutline(body);
+    if (document.activeElement && document.activeElement.id==="doc-textarea") document.activeElement.blur();
+  }
+
+  // ---- WORKBENCH (middle) + QUEUE (right) ----
+  renderWorkbench();
+  renderQueue();
+
+  // switcher overlay (rendered into outline area when open)
+  renderSwitcher();
+  // HUD keys reflect context
+  renderHudKeys();
+  // per-column persistent footers (advertise motion + keys cold, not gated behind ?)
+  renderColFeet();
+  $("#work-scope").textContent = S.hoistRoot ? "hoisted ▸ Esc pops" : "committed ●";
+  $("#work-count").textContent = S.work.length ? `${S.work.length} node${S.work.length>1?"s":""}` : "";
+  $("#queue-count").textContent = S.queue.length ? `${S.queue.length} offer${S.queue.length>1?"s":""}` : "";
+}
+
+function renderOutline(body){
+  const host = $("#doc-outline");
+  if (S.switcher){ return; } // switcher takes over the pane
+  const rows = parseProjection(body).filter(r=>!r.blank);
+  if (!body.trim()){
+    host.innerHTML = `<div class="out-empty">empty document — Tab to WORKBENCH, select a node, press i to project it here as a [^id] guidepost.</div>`;
+    return;
+  }
+  if (S.outlineSel >= rows.length) S.outlineSel = Math.max(0, rows.length-1);
+  host.innerHTML = rows.map((r,i)=>{
+    const pad = "&nbsp;".repeat(r.depth*2);
+    const cls = "out-row"+(i===S.outlineSel && S.focus==="DOC" ?" sel":"");
+    const kind = r.refs.length ? "out-ref":"out-prose";
+    return `<div class="${cls}"><span class="${kind}">${pad}${renderMarkers(r.text)}</span></div>`;
+  }).join("");
+}
+
+// shared row renderer for both committed (WORKBENCH) and proposal (QUEUE) columns
+function colRow(n, sel){
+  const marked = S.marks.includes(n.id);
+  const pend = S.pending.has(n.id);
+  const xspace = n._xspace ? `<span class="xspace">[&lt;${n._xspace}]</span>` : "";
+  const schema = n.schema ? `<span class="schema">${esc(n.schema)}</span>` : "";
+  const glyph = n.status==="proposal" ? "◦" : "●";
+  const badge = `<span class="badge">${glyph} ${esc(n.id.slice(0,7))}</span>`;
+  const cls = n.status==="proposal" ? "proposal" : "committed";
+  return `<div class="col-row ${cls} ${sel?"sel":""} ${pend?"pending":""}">
+    <span class="mk">${marked?"◆":""}</span>${badge}${xspace}${schema}
+    <span class="lbl">${esc(truncate(n.label.replace(/\n/g," "), 80))}</span>
+  </div>`;
+}
+
+// WORKBENCH (middle) — your committed material ●. HUMAN add lands here; ENTER-accept promotes here.
+function renderWorkbench(){
+  const host = $("#work-body");
+  if (!S.activeWs){
+    host.innerHTML = `<div class="col-empty">no workspace — press g then w to create a clean slate.</div>`;
+    return;
+  }
+  if (!S.work.length){
+    host.innerHTML = `<div class="col-empty">empty workbench — press n to note a seed thought (your material lands here committed).</div>`;
+    return;
+  }
+  host.innerHTML = S.work.map((n,i)=> colRow(n, i===S.workSel && S.focus==="WORKBENCH")).join("");
+  const selEl = host.children[S.workSel];
+  if (selEl) selEl.scrollIntoView({block:"nearest"});
+}
+
+// QUEUE (right) — ephemeral model offers ◦. Every verb output lands here. ENTER accepts the focused item.
+function renderQueue(){
+  const host = $("#queue-body");
+  if (!S.activeWs){
+    host.innerHTML = `<div class="col-empty">no workspace yet.</div>`;
+    return;
+  }
+  if (!S.queue.length){
+    host.innerHTML = `<div class="col-empty">empty queue — run a model verb (Space then f/a/d/c) on workbench material; offers land here.</div>`;
+    return;
+  }
+  host.innerHTML = S.queue.map((n,i)=> colRow(n, i===S.queueSel && S.focus==="QUEUE")).join("");
+  const selEl = host.children[S.queueSel];
+  if (selEl) selEl.scrollIntoView({block:"nearest"});
+}
+
+// per-column persistent footers — advertise motion + the new flow keys cold (no longer gated behind ?)
+function renderColFeet(){
+  $("#work-foot").innerHTML = `<kbd>↑↓</kbd>move <kbd>n</kbd>note <kbd>m</kbd>mark <kbd>M</kbd>clear-marks <kbd>i</kbd>/<kbd>I</kbd>insert→doc <kbd>Space</kbd>verb→queue <kbd>Tab</kbd>cycle`;
+  $("#queue-foot").innerHTML = `<kbd>↑↓</kbd>move <kbd>Enter</kbd>accept→workbench <kbd>x</kbd>discard <kbd>Tab</kbd>cycle`;
+}
+
+function renderSwitcher(){
+  const host = $("#doc-outline");
+  if (!S.switcher) return;
+  if (S.focus!=="DOC"){ S.switcher=null; return; }
+  const rows = S.switcher.rows;
+  host.style.display="block";
+  $("#doc-write").style.display="none";
+  host.innerHTML = `<div class="out-empty">${S.switcher.kind==='doc'?'switch document':'switch workspace'} — type a number, Esc cancels</div>` +
+    rows.map(r=>`<div class="switch-row ${r.active?'active':''}"><span class="num">${r.n}</span> <span class="sid">${esc(r.id.slice(0,7))}</span> ${esc(truncate(r.label.split("\n")[0]||r.id,46))}</div>`).join("");
+}
+
+function renderHudKeys(){
+  const k = $("#hud-keys");
+  let ctx;
+  if (S.focus==="WORKBENCH")
+    ctx = "WORKBENCH (committed ●): <kbd>↑↓</kbd>move <kbd>n</kbd>note <kbd>m</kbd>mark <kbd>M</kbd>clear-marks <kbd>i</kbd>/<kbd>I</kbd>insert→doc <kbd>h</kbd>hoist · <kbd>Space</kbd>then<kbd>f</kbd>fork <kbd>a</kbd>adj(marks) <kbd>d</kbd>distill <kbd>c</kbd>cast <kbd>y</kbd>synth → land in QUEUE";
+  else if (S.focus==="QUEUE")
+    ctx = "QUEUE (offers ◦): <kbd>↑↓</kbd>move <kbd>Enter</kbd>accept→workbench <kbd>x</kbd>discard — accept is human-invoked, nothing auto-commits";
+  else
+    ctx = (S.docState==="WRITE"
+        ? "DOC·WRITE: type prose · <kbd>Backspace</kbd> over a [^id] strips it · <kbd>\\</kbd> outline"
+        : "DOC·OUTLINE: <kbd>↑↓</kbd>sel <kbd>Enter</kbd>edit <kbd>s</kbd>send <kbd>&lt;</kbd>/<kbd>&gt;</kbd>indent <kbd>D</kbd>new-doc <kbd>d</kbd>switch <kbd>j</kbd>insert-by-id · <kbd>\\</kbd>write");
+  k.innerHTML = `${ctx}<br><kbd>Tab</kbd>cycle DOCUMENT→WORKBENCH→QUEUE <kbd>g</kbd>then<kbd>w</kbd>new-ws / <kbd>1-9</kbd>switch-ws · <kbd>?</kbd>hud`;
+}
+
+function flash(msg, isErr){
+  const f = $("#flash"); f.textContent = msg; f.className = isErr?"err":"";
+  clearTimeout(flash._t); flash._t = setTimeout(()=>{ if($("#flash").textContent===msg) $("#flash").textContent=""; }, isErr?5000:2600);
+}
+
+// ---------- inline prompt (keyboard-only text entry) ----------
+function ask(label, hint, initial=""){
+  return new Promise(resolve=>{
+    const box=$("#prompt"), inp=$("#prompt-input");
+    $("#prompt-label").textContent=label; $("#prompt-hint").textContent=hint||"Enter to commit · Esc to cancel";
+    inp.value=initial; box.classList.add("on"); inp.focus(); inp.select();
+    const done=(val)=>{ box.classList.remove("on"); inp.onkeydown=null; resolve(val); };
+    inp.onkeydown=(e)=>{
+      e.stopPropagation();
+      if (e.key==="Enter"){ e.preventDefault(); done(inp.value.trim()); }
+      else if (e.key==="Escape"){ e.preventDefault(); done(null); }
+    };
+  });
+}
+
+// =====================================================================
+//  ACTIONS
+// =====================================================================
+
+// --- workspaces ---
+async function newWorkspace(){
+  const name = await ask("new workspace", "name your clean slate");
+  if (!name) return;
+  const n = await post("/nodes", { label:name, kind:"workspace" });
+  // Marks are a GLOBAL working set (one .wk/marks.json for the corpus). A new clean slate must start
+  // with NO marks — otherwise a mark left on another workspace's node makes the next merge span workspaces
+  // (its proposal routes to marks[0]'s home, not the active slate → the active queue looks empty / misroutes).
+  // Clearing here keeps the convergence operand scoped to the workspace you are actually in. We drop the
+  // mark SELECTION only — never any node or output.
+  await del("/marks"); S.marks=[];
+  S.activeWs = n.id; S.activeDoc=null; S.hoistRoot=null; S.workSel=0; S.queueSel=0; S.focus="WORKBENCH";
+  // every workspace opens with a default document already present (spine step 1)
+  const doc = await post("/nodes", { label:`# ${name}\n`, kind:"document", parent:n.id });
+  S.activeDoc = doc.id;
+  await refresh();
+  flash(`workspace "${truncate(name,20)}" — clean slate ready`);
+}
+async function switchWorkspace(i){
+  const w = S.workspaces[i];
+  if (!w) { flash(`no workspace ${i+1}`, true); return; }
+  // Marks are global; switching workspaces is a deliberate context change, so the convergence operand must
+  // not carry over. Without this, marking 2 here after a leftover mark elsewhere yields a merge whose mark set
+  // spans workspaces — the proposal misroutes (lands in marks[0]'s home, not this slate) and this queue looks
+  // falsely empty. Clear the mark SELECTION on switch; no node or output is lost.
+  await del("/marks"); S.marks=[];
+  S.activeWs = w.id; S.activeDoc=null; S.hoistRoot=null; S.workSel=0; S.queueSel=0; S.outlineSel=0; S.focus="WORKBENCH";
+  await refresh();
+  flash(`workspace ${i+1}: ${truncate(w.label,20)}`);
+}
+
+// --- WORKBENCH: note / mark / hoist (your committed material) · QUEUE: accept / discard (machine offers) ---
+// the selected node in the column the user is acting from.
+const workSelNode = ()=> S.work[S.workSel] || null;
+const queueSelNode = ()=> S.queue[S.queueSel] || null;
+
+// ORIGIN SPLIT: human note → POST /nodes → committed → lands in the WORKBENCH (middle), not the queue.
+async function noteNode(){
+  if (!S.activeWs){ flash("create a workspace first (g w)", true); return; }
+  if (isSynthWs()){ flash("legacy slate — press g w to create a real workspace, then note into it", true); return; }
+  const sel = workSelNode();
+  // default: note on workspace root = seed; if a workbench node is selected the user may want a subnode (N).
+  const target = chooseNoteParent(sel);
+  const text = await ask(target===S.activeWs?"note — new seed/root":"note — subnode", "your own thought (lands committed on the WORKBENCH — it is yours)");
+  if (!text) return;
+  await post("/nodes", { label:text, parent:target });
+  await refresh();
+  flash("noted → WORKBENCH (committed ●)");
+}
+// child-vs-seed: if a workbench node is selected and N was pressed, child; else seed on the workspace root.
+function chooseNoteParent(sel){
+  if (S.hoistRoot) return S.hoistRoot;
+  if (!sel) return S.activeWs;
+  return S._noteAsChild ? sel.id : S.activeWs;
+}
+
+// marks live on committed WORKBENCH material (mark a pair → adjudicate → offer lands in QUEUE).
+async function markSel(){
+  const n = workSelNode(); if (!n){ flash("select a workbench node to mark",true); return; }
+  const r = await post(`/marks/${n.id}`); S.marks = r.marks;
+  render();
+  flash(S.marks.includes(n.id)?"marked ◆":"unmarked");
+}
+async function clearMarks(){ await del("/marks"); S.marks=[]; render(); flash("marks cleared"); }
+
+// ACCEPT (ENTER on the focused QUEUE item) — the right→left gate. Promotes the proposal to the
+// WORKBENCH (ephemeral ◦ → committed ●, persisted). HUMAN-invoked; nothing commits through inaction (inviolate #1).
+async function acceptSel(){
+  const n = queueSelNode(); if (!n){ flash("queue empty — nothing to accept",true); return; }
+  if (n.status!=="proposal"){ flash("already committed",true); return; }
+  await post(`/nodes/${n.id}/promote`);
+  if (S.queueSel>0) S.queueSel--;
+  await refresh();
+  flash("accepted ● → WORKBENCH (committed, survives reload)");
+}
+// DISCARD (x on the focused QUEUE item) — the other disposition: evaporate, no file.
+async function discardSel(){
+  const n = queueSelNode(); if (!n){ flash("queue empty — nothing to discard",true); return; }
+  await post(`/nodes/${n.id}/discard`);
+  if (S.queueSel>0) S.queueSel--;
+  await refresh();
+  flash("discarded — evaporated");
+}
+async function hoistSel(){
+  const n = workSelNode(); if (!n){ flash("select a workbench node",true); return; }
+  S.hoistRoot = n.id; S.workSel=0; await refresh();
+  flash(`hoisted into ${n.id.slice(0,7)} — Esc/Up pops out`);
+}
+function popHoist(){ if (S.hoistRoot){ S.hoistRoot=null; S.workSel=0; refresh(); flash("popped out"); return true;} return false; }
+
+// --- insert: project a WORKBENCH node into the DOCUMENT as a [^id] REFERENCE (never content) ---
+async function insertSel(asChild){
+  const n = workSelNode(); if (!n){ flash("select a workbench node to project",true); return; }
+  if (!S.activeDoc){ flash("no document — Tab to DOCUMENT, D to create",true); return; }
+  await insertRefAtCaret(n.id, asChild);
+}
+async function insertById(){
+  if (!S.activeDoc){ flash("no document",true); return; }
+  const q = await ask("insert by id", "type a 3-char id / slug prefix to project that node");
+  if (!q) return;
+  let node; try{ node = await api(`/nodes/${encodeURIComponent(q)}`); }catch{ flash("no node matches",true); return; }
+  await insertRefAtCaret(node.id, false);
+}
+// write a [^id] line into the document body at the remembered caret, with depth from the line above.
+async function insertRefAtCaret(id, asChild){
+  const body = docBody();
+  const lines = body.length ? body.split("\n") : [""];
+  // caret -> line index
+  let off = Math.min(S.lastCaret, body.length);
+  let acc=0, li=0;
+  for (let i=0;i<lines.length;i++){ if (off <= acc+lines[i].length){ li=i; break;} acc+=lines[i].length+1; li=i; }
+  // depth = same as current line's depth (sibling) or +1 (child)
+  const curIndent = (lines[li]||"").match(/^ */)[0].length;
+  let depth = Math.floor(curIndent/2);
+  if (asChild) depth += 1;
+  const indent = "  ".repeat(depth);
+  const refLine = `${indent}[^${id}]`;
+  // insert AFTER the current line (or as the only line)
+  const out = [...lines];
+  if (out.length===1 && out[0].trim()==="") out[0] = refLine;
+  else out.splice(li+1, 0, refLine);
+  const newBody = out.join("\n");
+  await saveDocBody(newBody);
+  // move remembered caret to end of the new ref line
+  let newOff=0; for (let i=0;i<=li+ (out.length>1?1:0);i++){ newOff += out[i].length+1; }
+  S.lastCaret = Math.min(newBody.length, newOff-1);
+  await refresh();
+  flash(`inserted [^${id.slice(0,7)}] as ${asChild?"child":"sibling"} (a reference, never content)`);
+}
+
+async function saveDocBody(newBody){
+  if (!S.activeDoc) return;
+  await post(`/nodes/${S.activeDoc}/label`, { label:newBody });
+  // keep local snapshot fresh so render reads the new body before refresh()
+  const dn = activeDocNode(); if (dn) dn.label = newBody;
+}
+
+// --- documents ---
+async function newDocument(){
+  if (!S.activeWs){ flash("create a workspace first",true); return; }
+  if (isSynthWs()){ flash("legacy slate — press g w to create a real workspace first", true); return; }
+  const name = await ask("new document", "title of the deliverable");
+  if (!name) return;
+  const doc = await post("/nodes", { label:`# ${name}\n`, kind:"document", parent:S.activeWs });
+  S.activeDoc = doc.id; S.outlineSel=0; S.lastCaret=0;
+  await refresh();
+  flash(`document "${truncate(name,20)}" created & active`);
+}
+function openDocSwitcher(){
+  if (!S.documents.length){ flash("no documents — D to create",true); return; }
+  S.switcher = { kind:"doc", rows: S.documents.map((d,i)=>({ n:i+1, id:d.id, label:d.label, active:d.id===S.activeDoc })) };
+  render();
+}
+function openWsSwitcher(){
+  if (!S.workspaces.length){ flash("no workspaces — g w",true); return; }
+  S.switcher = { kind:"ws", rows: S.workspaces.map((w,i)=>({ n:i+1, id:w.id, label:w.label, active:w.id===S.activeWs })) };
+  render();
+}
+async function pickSwitcher(num){
+  const row = S.switcher.rows.find(r=>r.n===num);
+  if (!row){ flash(`no ${num}`,true); return; }
+  const kind = S.switcher.kind; S.switcher=null;
+  if (kind==="doc"){ S.activeDoc=row.id; S.outlineSel=0; S.lastCaret=0; await refresh(); flash(`document ${num}`); }
+  else { await switchWorkspace(num-1); }
+}
+
+// --- send a block to a workspace ([>N] -> fire -> [<N]) ---
+async function sendBlock(){
+  const body = docBody();
+  const rows = parseProjection(body).filter(r=>!r.blank);
+  const row = rows[S.outlineSel];
+  if (!row){ flash("nothing selected to send",true); return; }
+  const target = await ask("send block to workspace N", "type a workspace number (1-9)");
+  const N = parseInt(target,10);
+  if (!N || !S.workspaces[N-1]){ flash("no such workspace",true); return; }
+  // find the enclosing paragraph block (cursor row to surrounding blank lines)
+  const all = body.split("\n");
+  // locate the raw line index of this row
+  let count=-1, idx=-1;
+  for (let i=0;i<all.length;i++){ if (all[i].trim()!==""){ count++; if (count===S.outlineSel){ idx=i; break; } } }
+  if (idx<0){ flash("send failed",true); return; }
+  let start=idx, end=idx;
+  while (start>0 && all[start-1].trim()!=="") start--;
+  while (end<all.length-1 && all[end+1].trim()!=="") end++;
+  const blockText = all.slice(start,end+1).join("\n");
+  // land it on workspace N's QUEUE as a proposal (the SEND, fires on action)
+  const wsId = S.workspaces[N-1].id;
+  const stripped = blockText.replace(RE_REF,"").replace(RE_SEND,"").replace(RE_BACK,"").trim() || blockText;
+  await post("/proposals", { label: stripped, parents:[wsId], kind:"send", schema:`send>${N}` });
+  // flip the originating block: prepend a [<N] backlink marker to the block's first line
+  all[start] = `[<${N}] ` + all[start];
+  await saveDocBody(all.join("\n"));
+  await refresh();
+  flash(`sent block → ws ${N}; flipped to [<${N}]`);
+}
+
+// --- indent / outdent a guidepost in place ---
+async function adjustDepth(delta){
+  const body = docBody();
+  const all = body.split("\n");
+  let count=-1, idx=-1;
+  for (let i=0;i<all.length;i++){ if (all[i].trim()!==""){ count++; if (count===S.outlineSel){ idx=i; break; } } }
+  if (idx<0) return;
+  const indent=(all[idx].match(/^ */)[0].length);
+  let depth=Math.floor(indent/2)+delta;
+  if (depth<0) depth=0;
+  all[idx] = "  ".repeat(depth) + all[idx].trim();
+  await saveDocBody(all.join("\n"));
+  await refresh();
+  flash(delta>0?"indented (child)":"outdented (sibling)");
+}
+
+// =====================================================================
+//  THE MODEL DOOR — augment(). MODEL verbs → output(s) land in the QUEUE
+//  (right) as proposals. Nothing commits; accept (ENTER) moves them left.
+// =====================================================================
+async function augment(verb, sourceIds, opts={}){
+  // gather inputs (node labels) for the verb
+  const byId = Object.fromEntries(S.allNodes.map(n=>[n.id,n]));
+  const inputs = sourceIds.map(id=>byId[id]?.label).filter(Boolean);
+  if (!inputs.length){ flash("no inputs for "+verb,true); return; }
+  // a transient placeholder so the user sees pending without locking
+  const parentId = opts.parent || sourceIds[0];
+  flash(`${verb}… (model running — navigate freely)`);
+  let data;
+  try { data = await post("/structure", { verb, inputs, note: !!opts.note }); }
+  catch(e){ flash(`${verb} failed: ${e.message}`, true); return; }
+
+  S.lastOffers = (data.suggest||[]);
+  // FORK (and cast routed to fork) return results[] = N framings -> N ephemeral siblings
+  const landed = [];
+  if (data.results && data.results.length){
+    for (const framing of data.results){
+      const p = await post("/proposals", { label: framing, parents:[parentId], kind:"fork", schema: opts.schema||verb });
+      landed.push(p.id);
+    }
+  } else {
+    // sections-based verbs -> one ephemeral carrying short + sections
+    const label = [data.short, ...(data.sections||[]).map(s=>`${s.label}: ${s.content}`)].filter(Boolean).join("\n\n") || data.short || "(empty)";
+    const p = await post("/proposals", { label, parents:[parentId], kind:"proposal", schema: opts.schema||verb });
+    landed.push(p.id);
+  }
+  await refresh();
+  // jump focus to the QUEUE and select the first landed offer — makes the offer legible to accept/discard.
+  const idx = S.queue.findIndex(n=>n.id===landed[0]);
+  if (idx>=0){ S.queueSel = idx; S.focus = "QUEUE"; if (S.mode==="AUGMENT") S.mode="HUMAN"; }
+  render();
+  flash(`${verb} → ${landed.length} in QUEUE — Enter accepts${data.suggest?.length?` · ? for ${data.suggest.length} offers`:""}`);
+  // offer-only HUD refresh (predict-style); never fires
+  if (S.lastOffers.length && $("#hud").classList.contains("on")) renderHud();
+  return landed;
+}
+
+// synthesize across the global mark set (records source spaces)
+async function synthesizeMarks(){
+  if (S.marks.length<2){ flash("synthesize needs 2+ marks (m to mark)",true); return; }
+  if (isSynthWs()){ flash("legacy slate — press g w to create a real workspace first", true); return; }
+  const byId = Object.fromEntries(S.allNodes.map(n=>[n.id,n]));
+  const spaces = [...new Set(S.marks.map(id=> wsIndex(membershipOf(byId[id],byId))+1 ).filter(x=>x>0))];
+  // synthesize is not a core schema -> route through adjudicate (the real converge verb) over marks
+  await augment("adjudicate", S.marks, { parent:S.activeWs, schema:`synthesize<${spaces.join(",")}>` });
+}
+
+// in-document augment: run on the selected guidepost; angles land as proposals under that node
+async function augmentGuidepost(verb){
+  const body = docBody();
+  const rows = parseProjection(body).filter(r=>!r.blank);
+  const row = rows[S.outlineSel];
+  if (!row || !row.refs.length){ flash("select a [^id] guidepost line to augment",true); return; }
+  await augment(verb==="cast"?"fork":verb, [row.refs[0]], { parent: row.refs[0], schema: verb });
+  flash(`${verb} on guidepost → angles in QUEUE (Enter accepts the keeper)`);
+}
+
+// =====================================================================
+//  HUD (offers only — predict + last suggest)
+// =====================================================================
+async function toggleHud(){
+  const hud=$("#hud");
+  if (hud.classList.contains("on")){ hud.classList.remove("on"); return; }
+  hud.classList.add("on");
+  renderHud();
+  // live predict offers for the selected/active material
+  const text = S.focus==="WORKBENCH" ? (workSelNode()?.label)
+             : S.focus==="QUEUE"     ? (queueSelNode()?.label)
+             : docBody();
+  if (text){
+    try{ const r=await post("/predict",{text}); if (r.moves?.length){ S.lastOffers = r.moves.map(m=>({verb:m.verb,why:m.why,mnemonic:m.mnemonic})); renderHud(); } }catch{}
+  }
+}
+function renderHud(){
+  const host=$("#hud-offers");
+  if (!S.lastOffers.length){ host.innerHTML=`<div class="offer why">no offers yet — run a transform or select material</div>`; renderHudKeys(); return; }
+  host.innerHTML = S.lastOffers.map(o=>`<div class="offer"><b>${esc(o.verb)}</b> <span class="why">— ${esc(o.why||"")}</span></div>`).join("");
+  renderHudKeys();
+}
+
+// =====================================================================
+//  KEYBOARD — the single router. Focus drives the command boundary:
+//  when the doc textarea has focus (WRITE), keys type prose and the
+//  router yields; everywhere else, bare mnemonics fire.
+// =====================================================================
+window.addEventListener("keydown", onKey, true);
+
+function inPrompt(){ return $("#prompt").classList.contains("on"); }
+function inTextarea(){ return document.activeElement && document.activeElement.id==="doc-textarea"; }
+
+async function onKey(e){
+  if (inPrompt()) return;                  // the prompt handles its own keys
+  const k = e.key;
+
+  // ----- DOC · WRITE state: the textarea owns typing; only \, and chip-strip are ours -----
+  if (S.focus==="DOC" && S.docState==="WRITE" && inTextarea()){
+    if (k==="\\"){ e.preventDefault(); await commitTextarea(); S.docState="OUTLINE"; render(); return; }
+    if (k==="Tab"){ e.preventDefault(); await commitTextarea(); S.focus="WORKBENCH"; render(); return; }
+    if (k==="Escape"){ e.preventDefault(); await commitTextarea(); S.docState="OUTLINE"; if(S.mode==="AUGMENT"){S.mode="HUMAN";} render(); return; }
+    if (k==="Backspace"){ const stripped = tryStripChip(); if (stripped){ e.preventDefault(); return; } }
+    // everything else: native text entry. Debounced save on input handled by listener.
+    return;
+  }
+
+  // ----- global chords (g then …) -----
+  if (S.chord==="g"){
+    e.preventDefault(); S.chord=null;
+    if (k==="w"){ await newWorkspace(); return; }
+    if (/^[1-9]$/.test(k)){ await switchWorkspace(parseInt(k,10)-1); return; }
+    if (k==="d"){ if(S.focus!=="DOC"){S.focus="DOC";} openDocSwitcher(); return; }
+    flash("g + (w new-ws · 1-9 switch-ws · d doc-switch)"); return;
+  }
+
+  // ----- switcher overlay open: digits pick -----
+  if (S.switcher){
+    if (/^[1-9]$/.test(k)){ e.preventDefault(); await pickSwitcher(parseInt(k,10)); return; }
+    if (k==="Escape"){ e.preventDefault(); S.switcher=null; render(); return; }
+    return;
+  }
+
+  // ----- universal keys -----
+  // Tab cycles the three columns left→right: DOCUMENT → WORKBENCH → QUEUE → (wrap) DOCUMENT.
+  if (k==="Tab"){
+    e.preventDefault();
+    const order = ["DOC","WORKBENCH","QUEUE"];
+    const dir = e.shiftKey ? -1 : 1;
+    S.focus = order[(order.indexOf(S.focus)+dir+order.length)%order.length];
+    if(S.mode==="AUGMENT")S.mode="HUMAN"; render(); return;
+  }
+  // ArrowLeft / ArrowRight CROSS columns (DOCUMENT ↔ WORKBENCH ↔ QUEUE), clamped at the edges
+  // (Up/Down stay reserved for within-column motion, handled per-pane below). Never fires in WRITE —
+  // the textarea block returns early above, leaving Left/Right as native caret motion there.
+  if (k==="ArrowLeft" || k==="ArrowRight"){
+    e.preventDefault();
+    const order = ["DOC","WORKBENCH","QUEUE"];
+    const i = order.indexOf(S.focus);
+    const next = k==="ArrowRight" ? Math.min(order.length-1, i+1) : Math.max(0, i-1);
+    if (next!==i){ S.focus = order[next]; if(S.mode==="AUGMENT")S.mode="HUMAN"; render(); }
+    return;
+  }
+  if (k==="?"){ e.preventDefault(); toggleHud(); return; }
+  if (k==="g" && !e.ctrlKey && !e.metaKey){ e.preventDefault(); S.chord="g"; flash("g … (w / 1-9 / d)"); return; }
+  if (k==="Escape"){
+    e.preventDefault();
+    if (S.mode==="AUGMENT"){ S.mode="HUMAN"; render(); flash("HUMAN"); return; }
+    if (popHoist()) return;
+    return;
+  }
+  // workspace switch via plain digits when nothing else claims them? No — digits are reserved; use g+N.
+  if (/^[1-9]$/.test(k) && (e.ctrlKey||e.metaKey)){ e.preventDefault(); await switchWorkspace(parseInt(k,10)-1); return; }
+
+  // ----- Space crosses into AUGMENT (WORKBENCH material or doc-outline guidepost) -----
+  // verbs run on COMMITTED material → outputs land in the QUEUE. Not from the queue itself.
+  if (k===" " && !inTextarea()){
+    if (S.focus==="DOC" && S.docState==="WRITE") return; // never in write
+    if (S.focus==="QUEUE"){ e.preventDefault(); flash("queue is offers — Tab → WORKBENCH to run a verb on your material", true); return; }
+    e.preventDefault();
+    S.mode = S.mode==="AUGMENT"?"HUMAN":"AUGMENT";
+    render(); flash(S.mode==="AUGMENT"?"AUGMENT — press f/a/d/c/y → lands in QUEUE":"HUMAN");
+    return;
+  }
+
+  // ----- AUGMENT mode: model verbs -----
+  if (S.mode==="AUGMENT"){
+    e.preventDefault();
+    const fire = async (verb, src, opts)=>{ S.mode="HUMAN"; await augment(verb, src, opts); };
+    if (S.focus==="WORKBENCH"){
+      const sel = workSelNode();
+      if (k==="f"){ if(sel) await fire("fork",[sel.id]); else flash("select a workbench node",true); return; }
+      if (k==="a"){ if(S.marks.length>=2) await fire("adjudicate", S.marks); else flash("mark 2+ first (m)",true); S.mode="HUMAN"; return; }
+      if (k==="d"){ const src=S.marks.length?S.marks:(sel?[sel.id]:[]); if(src.length) await fire("distill",src); else flash("nothing to distill",true); return; }
+      if (k==="c"){ if(sel) await fire("fork",[sel.id],{schema:"cast"}); else flash("select a workbench node",true); return; } // cast→fork schema (partial)
+      if (k==="y"){ S.mode="HUMAN"; await synthesizeMarks(); return; }
+      // library verbs by mnemonic
+      const lib = {p:"premortem",s:"steelman",l:"lens",e:"decompose",m:"meta4",r:"drill-down"};
+      if (lib[k] && sel){ await fire(lib[k],[sel.id]); return; }
+      S.mode="HUMAN"; render(); flash("HUMAN");
+      return;
+    }
+    if (S.focus==="DOC" && S.docState==="OUTLINE"){
+      S.mode="HUMAN";
+      if (k==="c"){ await augmentGuidepost("cast"); return; }
+      if (k==="f"){ await augmentGuidepost("fork"); return; }
+      if (k==="y"){ await augmentGuidepost("adjudicate"); return; }
+      render(); return;
+    }
+    S.mode="HUMAN"; render();
+    return;
+  }
+
+  // ----- HUMAN mode -----
+  // WORKBENCH (middle): your committed material. note/mark/insert/hoist; Space runs a verb → QUEUE.
+  if (S.focus==="WORKBENCH"){
+    if (k==="ArrowUp"){ e.preventDefault(); if(S.workSel>0)S.workSel--; else if(popHoist())return; renderWorkbench(); renderOutline(docBody()); return; }
+    if (k==="ArrowDown"){ e.preventDefault(); if(S.workSel<S.work.length-1)S.workSel++; renderWorkbench(); return; }
+    if (k==="n"){ e.preventDefault(); S._noteAsChild=false; await noteNode(); return; }
+    if (k==="N"){ e.preventDefault(); S._noteAsChild=true; await noteNode(); return; }
+    if (k==="m"){ e.preventDefault(); await markSel(); return; }
+    if (k==="M"){ e.preventDefault(); await clearMarks(); return; }
+    if (k==="i"){ e.preventDefault(); await insertSel(false); return; }
+    if (k==="I"){ e.preventDefault(); await insertSel(true); return; }
+    if (k==="h"){ e.preventDefault(); await hoistSel(); return; }
+    if (k==="\\"){ e.preventDefault(); flash("Tab to DOCUMENT to write", true); return; }
+    if (k==="f"||k==="a"||k==="d"||k==="c"||k==="y"){ e.preventDefault(); flash("press Space first to enter AUGMENT", true); return; }
+    if (k.length===1 && !e.ctrlKey && !e.metaKey && !e.altKey){ e.preventDefault(); flash("typing? Tab → DOCUMENT to write · Space to augment", true); return; }
+    return;
+  }
+
+  // QUEUE (right): ephemeral model offers. ENTER accepts the focused item → WORKBENCH; x discards.
+  if (S.focus==="QUEUE"){
+    if (k==="ArrowUp"){ e.preventDefault(); if(S.queueSel>0)S.queueSel--; renderQueue(); return; }
+    if (k==="ArrowDown"){ e.preventDefault(); if(S.queueSel<S.queue.length-1)S.queueSel++; renderQueue(); return; }
+    if (k==="Enter"){ e.preventDefault(); await acceptSel(); return; }   // ACCEPT — human-invoked, default action
+    if (k==="x"){ e.preventDefault(); await discardSel(); return; }
+    if (k==="\\"){ e.preventDefault(); flash("Tab to DOCUMENT to write", true); return; }
+    if (k.length===1 && !e.ctrlKey && !e.metaKey && !e.altKey){ e.preventDefault(); flash("queue: Enter accepts · x discards · Tab → WORKBENCH", true); return; }
+    return;
+  }
+
+  if (S.focus==="DOC"){
+    if (k==="\\"){
+      e.preventDefault();
+      if (S.docState==="WRITE"){ S.docState="OUTLINE"; render(); return; }
+      enterWriteFresh();   // OUTLINE -> WRITE: park caret on a fresh trailing line (no jam)
+      return;
+    }
+    if (S.docState==="OUTLINE"){
+      const rows = parseProjection(docBody()).filter(r=>!r.blank);
+      if (k==="ArrowUp"){ e.preventDefault(); if(S.outlineSel>0)S.outlineSel--; render(); return; }
+      if (k==="ArrowDown"){ e.preventDefault(); if(S.outlineSel<rows.length-1)S.outlineSel++; render(); return; }
+      if (k==="Enter"){ e.preventDefault(); enterWriteAtRow(); return; }
+      if (k==="s"){ e.preventDefault(); await sendBlock(); return; }
+      if (k===">"){ e.preventDefault(); await adjustDepth(1); return; }
+      if (k==="<"){ e.preventDefault(); await adjustDepth(-1); return; }
+      if (k==="D"){ e.preventDefault(); await newDocument(); return; }
+      if (k==="d"){ e.preventDefault(); openDocSwitcher(); return; }
+      if (k==="j"){ e.preventDefault(); await insertById(); return; }
+      return;
+    }
+  }
+}
+
+// enter WRITE via the advertised \\ toggle: ensure the body ends in a newline so typed
+// prose begins on a fresh line (the corpus round-trip trims the trailing \n, so without
+// this "# ideas" + typing yields "# ideashello"), then park the caret at the very end.
+function enterWriteFresh(){
+  let body = docBody();
+  if (body && !body.endsWith("\n")){
+    body = body + "\n";
+    const dn = activeDocNode(); if (dn) dn.label = body;  // sync snapshot for render/textarea
+    saveDocBody(body);                                    // persist in background
+  }
+  S.docState="WRITE"; render();
+  const ta=$("#doc-textarea");
+  if (ta.value !== body) ta.value = body;                 // guard against a stale render snapshot
+  const off = body.length;
+  S.lastCaret = off;
+  ta.focus(); ta.setSelectionRange(off,off);
+}
+
+// enter WRITE state with the caret placed at the START of the line AFTER the selected
+// outline row, so a new paragraph begins on its own line instead of jamming onto the row
+// (e.g. editing "# ideas" then typing must not produce "# ideashello"). If no line exists
+// after the selected row, append a blank one first so the caret lands on a fresh line.
+function enterWriteAtRow(){
+  let body = docBody();
+  let all = body.split("\n");
+  let count=-1, idx=0;
+  for (let i=0;i<all.length;i++){ if (all[i].trim()!==""){ count++; if (count===S.outlineSel){ idx=i; break; } } }
+  // ensure a line exists after the selected row to drop the caret onto
+  if (idx >= all.length-1){
+    all = [...all, ""];
+    body = all.join("\n");
+    // update the local snapshot SYNCHRONOUSLY so render()/textarea see the new line now,
+    // then persist in the background (server round-trips can trim trailing whitespace).
+    const dn = activeDocNode(); if (dn) dn.label = body;
+    saveDocBody(body);
+  }
+  // caret = start of the line after the selected row (past that row's trailing newline)
+  let off=0; for (let i=0;i<=idx;i++) off += all[i].length+1;
+  S.docState="WRITE"; render();
+  const ta=$("#doc-textarea");
+  if (ta.value !== body) ta.value = body;     // guard against a stale render snapshot
+  S.lastCaret = off;
+  ta.focus(); ta.setSelectionRange(off,off);
+}
+
+// strip a [^id]/[>N]/[<N] chip when Backspace is pressed with caret just after it
+function tryStripChip(){
+  const ta=$("#doc-textarea"); const pos=ta.selectionStart;
+  if (ta.selectionStart!==ta.selectionEnd) return false;
+  const before = ta.value.slice(0,pos);
+  const m = before.match(/(\[\^[a-zA-Z0-9_-]+\]|\[>\d+\]|\[<[0-9,]+\]) *$/);
+  if (!m) return false;
+  const start = pos - m[0].length;
+  ta.value = ta.value.slice(0,start) + ta.value.slice(pos);
+  ta.setSelectionRange(start,start);
+  queueSave();
+  flash("marker stripped — your words now carry it");
+  // reflect counter immediately
+  const dn=activeDocNode(); if(dn) dn.label=ta.value; render(); ta.focus();
+  return true;
+}
+
+// textarea live edit -> debounced persist of the document body
+$("#doc-textarea").addEventListener("input", ()=>{ queueSave(); });
+let _saveT=null;
+function queueSave(){
+  clearTimeout(_saveT);
+  _saveT = setTimeout(commitTextarea, 400);
+}
+async function commitTextarea(){
+  const ta=$("#doc-textarea");
+  if (!S.activeDoc) return;
+  const v = ta.value;
+  const dn = activeDocNode();
+  if (dn && dn.label===v) { renderFoot(); return; }
+  S.lastCaret = ta.selectionStart;
+  await saveDocBody(v);
+  renderFoot();
+}
+function renderFoot(){
+  const body = docBody(); const {refs,sends}=countMarkers(body);
+  const gc=$("#guide-count");
+  gc.textContent = refs>0?`guideposts: ${refs}`:"✓ no guideposts — metabolized";
+  gc.className = refs>0?"has":(body.trim()?"done":"");
+  $("#send-count").textContent = sends>0?`pending sends: ${sends}`:"";
+}
+
+// =====================================================================
+//  BOOT
+// =====================================================================
+(async function boot(){
+  try{
+    await refresh();
+    if (!S.workspaces.length){
+      flash("no workspace yet — press g then w to create a clean slate");
+    } else {
+      flash("ready — Tab cycles DOCUMENT→WORKBENCH→QUEUE · ? for keys");
+    }
+  }catch(e){ flash("boot error: "+e.message, true); }
+  render();
+})();
+</script>
+</body>
+</html>

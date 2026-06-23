@@ -1,0 +1,10 @@
+import { drive } from '/Users/god/projects/ai-jank/thought-wright/.ai/tmp/mk-driver.mjs'
+const d = await drive('http://localhost:8811/')
+console.log('=== COLD TEXT ===\n' + await d.text())
+await d.shot('/Users/god/projects/ai-jank/thought-wright/.ai/tests/shots/mk-A-cold.png')
+console.log('\n=== ACTIVE ===', JSON.stringify(await d.active()))
+await d.press('?')
+console.log('\n=== AFTER ? (help) ===\n' + await d.text())
+await d.shot('/Users/god/projects/ai-jank/thought-wright/.ai/tests/shots/mk-A-help.png')
+console.log('\n=== CONSOLE ERRORS ===', JSON.stringify(d.errs, null, 2))
+await d.close()

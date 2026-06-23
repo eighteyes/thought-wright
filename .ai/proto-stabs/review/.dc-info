@@ -1,0 +1,12 @@
+{
+  "type": "server-started",
+  "port": 3333,
+  "url": "http://localhost:3333",
+  "dir": "/Users/god/projects/ai-jank/thought-wright/.ai/proto-stabs/review",
+  "actions": [
+    "prefer",
+    "graft",
+    "confusing",
+    "drop"
+  ]
+}

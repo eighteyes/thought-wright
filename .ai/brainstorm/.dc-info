@@ -1,0 +1,12 @@
+{
+  "type": "server-started",
+  "port": 3334,
+  "url": "http://localhost:3334",
+  "dir": "/Users/god/projects/ai-jank/thought-wright/.ai/brainstorm",
+  "actions": [
+    "keep",
+    "remove",
+    "size-up",
+    "size-down"
+  ]
+}

@@ -1,0 +1,1194 @@
+<!doctype html>
+<!--
+  name: workshop-B.html
+  description: Stab B front-end — the modal-buffer, on the THREE-COLUMN MODEL: DOCUMENT (left) | WORKBENCH
+               (middle) | QUEUE (right). Vim-native modal operator grammar (HUMAN/AUGMENT/WRITE) reconciled to a
+               Colemak/arrows user: keep vim's GRAMMAR (modal, operator+count+motion, marked-set operands,
+               dot-repeat), DROP vim's hjkl LAYOUT. The modal grammar DRIVES the three columns: ←/→ move column
+               focus, ↑/↓ move within the focused column, letters verb on the focused item. QUEUE = ephemeral
+               proposals (glyph ◦, status:proposal) where every MODEL output lands; WORKBENCH = committed material
+               (glyph ●, status:committed); DOCUMENT projects workbench nodes via [^id] markers + prose.
+  responsibilities:
+    - Render three columns: DOCUMENT buffer (left), WORKBENCH committed tree (middle), QUEUE proposal list (right)
+    - Origin split: HUMAN note → WORKBENCH directly (committed); MODEL verbs (cast/fork/adjudicate/synthesize/distill/lens) → QUEUE via POST /proposals
+    - Right→left flow: model→QUEUE → ENTER accepts focused queue item → WORKBENCH (promote, persisted) → i inserts → DOCUMENT [^ref] → write+strip; d discards a queue item
+    - Route every hand-act through real corpus routes: note(/nodes) mark(/marks) promote(/promote) discard(/discard) edit(/label)
+    - Implement the WRITE buffer (NORMAL/INSERT submodes), marker chips, ]/[ motion, x strip, >/< send/indent, peek
+    - Persist space MEMBERSHIP as an owned corpus field (node.space, written server-side — survives a fresh session); hold only VIEW pointers (active space, active document, hoist) in localStorage
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workshop · Stab B · modal-buffer</title>
+<style>
+  :root{
+    --bg:#0e1014; --panel:#161a21; --panel2:#1b2029; --ink:#d7dce4; --dim:#7c8595; --dimmer:#525a68;
+    --line:#252b35; --accent:#7aa2f7; --augment:#bb9af7; --write:#9ece6a; --warn:#e0af68; --bad:#f7768e;
+    --chip:#2a3140; --chipref:#3b4a63; --chipsend:#4a3b2a; --chipback:#2a3b35; --mark:#e0af68;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--mono);font-size:14px;line-height:1.45}
+  #app{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+
+  /* mode line — the only persistent chrome */
+  #modeline{display:flex;align-items:center;gap:14px;padding:6px 12px;background:var(--panel);border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden}
+  .modetag{font-weight:700;letter-spacing:.05em;padding:2px 9px;border-radius:3px;background:#222836;color:var(--ink)}
+  .modetag.HUMAN{background:#1d2533;color:var(--accent)}
+  .modetag.AUGMENT{background:#2a2138;color:var(--augment)}
+  .modetag.WRITE{background:#1e2a1a;color:var(--write)}
+  #modeline .seg{color:var(--dim)}
+  #modeline .seg b{color:var(--ink);font-weight:600}
+  #pending{color:var(--warn);font-weight:700}
+  #opline{color:var(--augment);font-weight:600}
+  #spaces{margin-left:auto;display:flex;gap:6px}
+  .spchip{padding:1px 7px;border-radius:3px;border:1px solid var(--line);color:var(--dim);font-size:12px}
+  .spchip.on{background:#1d2533;color:var(--accent);border-color:var(--accent)}
+
+  /* mark strip */
+  #markstrip{display:flex;align-items:center;gap:8px;padding:4px 12px;background:var(--panel2);border-bottom:1px solid var(--line);min-height:26px;font-size:12.5px;overflow:hidden}
+  #markstrip .lbl{color:var(--dimmer)}
+  .markitem{padding:1px 8px;border-radius:3px;background:#2a2a1a;color:var(--mark);border:1px solid #3a3520}
+  .markitem.sel{outline:2px solid var(--mark)}
+  .markitem .sp{color:var(--dim);font-size:11px}
+
+  /* main split — THREE COLUMNS: DOCUMENT (left) | WORKBENCH (middle) | QUEUE (right) */
+  #main{display:flex;flex:1;min-height:0}
+  #writecol{flex:1.1;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+  #workbenchcol{flex:1;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+  #queuecol{flex:1;min-width:0;display:flex;flex-direction:column}
+  .colhead{padding:4px 12px;color:var(--dimmer);font-size:11px;letter-spacing:.08em;text-transform:uppercase;border-bottom:1px solid var(--line);background:var(--panel)}
+  .colhead b{color:var(--dim)}
+  /* the focused column gets a glowing head + left accent rail so the user always sees where the cursor lives */
+  .col.colfocus .colhead{color:var(--accent);background:#1a2230}
+  .col.colfocus{box-shadow:inset 0 2px 0 var(--accent)}
+  #workbenchcol.colfocus .colhead{color:var(--write)}
+  #workbenchcol.colfocus{box-shadow:inset 0 2px 0 var(--write)}
+  #queuecol.colfocus .colhead{color:var(--augment)}
+  #queuecol.colfocus{box-shadow:inset 0 2px 0 var(--augment)}
+
+  /* bench buffer (used by BOTH workbench + queue columns) */
+  #bench, #queue{flex:1;overflow:auto;padding:4px 0}
+  .row{display:flex;align-items:flex-start;gap:0;padding:1px 12px;white-space:pre-wrap;cursor:default}
+  .row .rnum{width:34px;text-align:right;color:var(--dimmer);flex:none;padding-right:8px;user-select:none}
+  .row.cur .rnum{color:var(--accent);font-weight:700}
+  .row .tree{color:var(--dimmer);flex:none;white-space:pre;user-select:none}
+  .row .body{flex:1;min-width:0;overflow-wrap:anywhere}
+  .row.cur{background:#26324a;box-shadow:inset 3px 0 0 var(--accent)}
+  .row.cur .body{color:#fff}
+  /* a focused column's current row is bright; an unfocused column's current row is a faint memory of where focus will return */
+  .row.cur.dimcur{background:#1c2330;box-shadow:inset 3px 0 0 var(--dimmer)}
+  .row.cur.dimcur .body{color:var(--ink)}
+  .row .glyph{flex:none;width:14px;text-align:center;user-select:none}
+  .row.proposal .glyph{color:var(--augment)}      /* ◦ ephemeral queue offer */
+  .row.committed .glyph{color:var(--write)}        /* ● committed workbench material */
+  .row.proposal .body{color:var(--augment)}
+  .row.proposal.pulse .body{animation:pulse 1s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+  .row.committed .body{color:var(--ink)}
+  .row .srcref{font-size:10px;color:var(--dimmer);margin-left:6px}
+  .row.doc .body{color:var(--write)}
+  .row.marked .rnum::after{content:"@";color:var(--mark);margin-left:2px}
+  .row .badge{font-size:10px;color:var(--dimmer);margin-left:6px;padding:0 4px;border:1px solid var(--line);border-radius:3px}
+  .row .badge.prop{color:var(--augment);border-color:#3a2f55}
+  .row .badge.doc{color:var(--write);border-color:#2f4520}
+  .row.dimspace .body{opacity:.45}
+  #benchempty{color:var(--dimmer);padding:16px 14px;font-style:italic}
+
+  /* write buffer */
+  #write{flex:1;overflow:auto;padding:10px 14px;font-size:14.5px;line-height:1.7;outline:none}
+  #write .docname{color:var(--write);font-weight:700;margin-bottom:10px;border-bottom:1px dashed var(--line);padding-bottom:6px}
+  #write .wline{white-space:pre-wrap;overflow-wrap:anywhere;min-height:1.2em;border-radius:2px;padding:0 1px}
+  #write .wline.cur{background:#16221266}
+  #write .indent{color:var(--dimmer)}
+  .chip{display:inline;border-radius:3px;padding:0 4px;font-size:12.5px;border:1px solid}
+  .chip.ref{background:var(--chipref);color:#bcd2f7;border-color:#46597a}
+  .chip.send{background:var(--chipsend);color:var(--warn);border-color:#5a4a2a}
+  .chip.back{background:var(--chipback);color:#8fce9a;border-color:#2f5540}
+  .chip.cur{outline:2px solid var(--write)}
+  #write .caret{display:inline-block;width:2px;height:1.05em;background:var(--write);vertical-align:text-bottom;animation:blink 1s step-end infinite}
+  #write .caret.ins{background:var(--warn)}
+  @keyframes blink{50%{opacity:0}}
+  #writeempty{color:var(--dimmer);font-style:italic}
+
+  /* peek pane */
+  #peek{position:fixed;right:18px;bottom:60px;width:42%;max-width:560px;max-height:50vh;overflow:auto;background:var(--panel2);border:1px solid var(--accent);border-radius:6px;padding:12px 14px;box-shadow:0 8px 40px #000a;display:none;z-index:30}
+  #peek.on{display:block}
+  #peek .pk-h{color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}
+  #peek .pk-b{white-space:pre-wrap;overflow-wrap:anywhere}
+  #peek .pk-f{color:var(--dimmer);margin-top:8px;font-size:11px}
+
+  /* augment result detail (transient — shows sections of the just-landed proposal) */
+  #detail{position:fixed;left:18px;bottom:60px;width:42%;max-width:560px;max-height:46vh;overflow:auto;background:var(--panel2);border:1px solid var(--augment);border-radius:6px;padding:12px 14px;box-shadow:0 8px 40px #000a;display:none;z-index:30}
+  #detail.on{display:block}
+  #detail .dt-h{color:var(--augment);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:6px}
+  #detail .sec{margin-bottom:8px}
+  #detail .sec .l{color:var(--augment);font-weight:600}
+  #detail .sec .c{white-space:pre-wrap;overflow-wrap:anywhere}
+
+  /* HUD: suggest moves / buffer-line / help */
+  #hud{position:fixed;left:0;right:0;bottom:0;background:#11141bdd;border-top:1px solid var(--line);padding:6px 12px;font-size:12.5px;color:var(--dim);backdrop-filter:blur(6px);z-index:20;display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+  #hud .grp{display:flex;gap:10px;flex-wrap:wrap}
+  #hud kbd{background:#222836;border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:0 5px;color:var(--ink);font-size:11.5px}
+  #hud .sg{color:var(--augment)}
+  #hud .fade{color:var(--dimmer)}
+
+  /* help HUD: full per-mode keymap overlay, opened with ? (offer-only, never fires a verb) */
+  #helphud{position:fixed;right:18px;bottom:60px;width:min(440px,46vw);max-height:70vh;overflow:auto;background:var(--panel2);border:1px solid var(--accent);border-radius:8px;padding:12px 14px;box-shadow:0 8px 40px #000a;display:none;z-index:35;font-size:12.5px}
+  #helphud.on{display:block}
+  #helphud .hh-h{color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px}
+  #helphud .hh-grp{margin-bottom:10px}
+  #helphud .hh-grp .hh-mode{color:var(--augment);font-weight:700;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
+  #helphud .hh-row{padding:1px 0;display:flex;gap:8px;align-items:baseline}
+  #helphud .hh-row kbd{background:#222836;border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:0 5px;color:var(--ink);font-size:11.5px;flex:none;min-width:3ch;text-align:center}
+  #helphud .hh-row .v{color:var(--dim)}
+
+  #bufline{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);min-width:340px;background:var(--panel2);border:1px solid var(--write);border-radius:6px;padding:10px 14px;z-index:40;display:none;box-shadow:0 8px 40px #000a}
+  #bufline.on{display:block}
+  #bufline .bl-h{color:var(--write);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px}
+  #bufline .bl-row{padding:2px 4px;display:flex;gap:10px}
+  #bufline .bl-row.cur{background:#16221a}
+  #bufline .bl-row .n{color:var(--write);width:22px;text-align:right}
+  #bufline .bl-row.active .nm::after{content:" ◂ active";color:var(--dimmer);font-size:11px}
+
+  #lensprompt{position:fixed;left:50%;top:40%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--augment);border-radius:6px;padding:10px 14px;z-index:40;display:none;color:var(--augment)}
+  #lensprompt.on{display:block}
+
+  /* inline edit / note input */
+  #inputbar{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:2px solid var(--accent);padding:8px 12px;z-index:50;display:none}
+  #inputbar.on{display:block}
+  #inputbar .il{color:var(--accent);font-size:11px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px}
+  #inputbar textarea{width:100%;background:#0c0f14;border:1px solid var(--line);color:var(--ink);font-family:var(--mono);font-size:14px;padding:6px 8px;border-radius:4px;resize:vertical;min-height:42px}
+  #inputbar .hint{color:var(--dimmer);font-size:11px;margin-top:4px}
+
+  #toast{position:fixed;left:50%;bottom:54px;transform:translateX(-50%);background:#000c;border:1px solid var(--line);color:var(--ink);padding:5px 12px;border-radius:4px;z-index:60;font-size:12.5px;display:none}
+  #toast.on{display:block}
+  #toast.bad{border-color:var(--bad);color:var(--bad)}
+  #toast.good{border-color:var(--write);color:var(--write)}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="modeline">
+    <span class="modetag" id="modetag">HUMAN</span>
+    <span class="seg">space <b id="ml-space">1</b></span>
+    <span class="seg">doc <b id="ml-doc">—</b></span>
+    <span class="seg" id="ml-hoist"></span>
+    <span id="opline"></span>
+    <span id="pending"></span>
+    <span id="spaces"></span>
+  </div>
+  <div id="markstrip"><span class="lbl">@</span><span id="markitems"><span style="color:var(--dimmer)">no marks — m to mark · ' to enter strip</span></span></div>
+
+  <div id="main">
+    <div id="writecol" class="col">
+      <div class="colhead">document <b id="ch-write"></b></div>
+      <div id="write"><div id="writeempty">no active document — press <b>N</b> to mint one, then <b>Enter</b> to write</div></div>
+    </div>
+    <div id="workbenchcol" class="col">
+      <div class="colhead">workbench · committed ● <b id="ch-bench"></b></div>
+      <div id="bench"></div>
+      <div id="benchempty" style="display:none">empty workbench — press <b>n</b> to note a seed/root (yours, committed)</div>
+    </div>
+    <div id="queuecol" class="col">
+      <div class="colhead">queue · proposals ◦ <b id="ch-queue"></b></div>
+      <div id="queue"></div>
+      <div id="queueempty" style="display:none">queue empty — <b>Space</b> then a verb (f/a/t) lands offers here · <b>Enter</b> accepts</div>
+    </div>
+  </div>
+</div>
+
+<div id="peek"><div class="pk-h" id="peek-h">peek</div><div class="pk-b" id="peek-b"></div><div class="pk-f">Esc to close</div></div>
+<div id="detail"><div class="dt-h" id="detail-h">result</div><div id="detail-b"></div></div>
+<div id="bufline"><div class="bl-h">buffers · digit or Esc</div><div id="bufline-rows"></div></div>
+<div id="lensprompt">lens — press a letter for the predicted angle (a antagonist · t temporal · e economic · s structural · f first-principles)</div>
+<div id="inputbar"><div class="il" id="input-label">note</div><textarea id="inputfield" rows="2"></textarea><div class="hint" id="input-hint">Enter to commit · Shift+Enter newline · Esc cancel</div></div>
+<div id="toast"></div>
+
+<div id="hud"></div>
+
+<div id="helphud"><div class="hh-h">keys — all modes · <b>?</b> or <b>Esc</b> to close</div><div id="helphud-body"></div></div>
+
+<script>
+"use strict";
+//==================================================================================================
+// Workshop · Stab B · modal-buffer  — front-end logic
+// Everything keyboard-driven. Arrows move, digits ace-jump/count, letters verb. No mouse path is load-bearing.
+//==================================================================================================
+
+const API = ""; // same origin
+const $ = id => document.getElementById(id);
+
+//------------------------------------------------------- HTTP helpers -------------------------------
+async function api(method, path, body){
+  const opt = { method, headers:{} };
+  if (body !== undefined){ opt.headers["content-type"]="application/json"; opt.body=JSON.stringify(body); }
+  const r = await fetch(API+path, opt);
+  const t = await r.text();
+  let j; try{ j = t ? JSON.parse(t) : {}; }catch{ j = { error:t }; }
+  if (!r.ok) throw new Error(j.error || ("HTTP "+r.status));
+  return j;
+}
+const getJSON  = p => api("GET", p);
+const post     = (p,b) => api("POST", p, b);
+const del      = p => api("DELETE", p);
+
+//------------------------------------------------------- front-end state (localStorage) -------------
+// HYBRID PERSISTENCE: space *membership* (which workspace a node belongs to) is now a PERSISTED,
+// OWNED corpus field (node.space — written server-side, survives a fresh browser session, inviolate #4).
+// localStorage holds ONLY view pointers: which space is active and which doc each pane shows. A legacy
+// node with no node.space (written before this change) defaults to space 1 at READ time (spaceOf) —
+// never follows the active space (that was the cross-session collapse bug), never mutates the file.
+const LS = {
+  get(k,d){ try{ const v=localStorage.getItem("wkB:"+k); return v==null?d:JSON.parse(v);}catch{return d;} },
+  set(k,v){ try{ localStorage.setItem("wkB:"+k, JSON.stringify(v)); }catch{} },
+};
+const S = {
+  mode: "HUMAN",            // HUMAN | AUGMENT | WRITE-NORMAL | WRITE-INSERT
+  activeSpace: LS.get("activeSpace", 1),   // view pointer: which space the pane shows (localStorage)
+  knownSpaces: LS.get("knownSpaces", [1]), // view pointer: chips to show; UNIONED with corpus membership on load
+  activeDoc: LS.get("activeDoc", {}),      // view pointer: space -> docId (localStorage)
+  hoistRoot: null,
+  // THREE-COLUMN FOCUS: which column the modal cursor lives in. ←/→ move it; ↑/↓ move within it.
+  col: "workbench",         // "document" | "workbench" | "queue"
+  cursor: 0,                // index into the WORKBENCH buffer (committed tree)
+  qCursor: 0,               // index into the QUEUE buffer (proposal list)
+  inMarkStrip: false,       // ' apostrophe focus into @-strip
+  markStripIdx: 0,
+  pending: "",              // leading-digit count / ace-jump distance
+  nodes: [],                // all nodes (raw from server)
+  buffer: [],               // WORKBENCH rows: committed tree (nodes + tree meta) for active space
+  queue: [],                // QUEUE rows: ephemeral proposal nodes (flat) for active space
+  marks: [],                // global mark ids (from server)
+  folded: {},               // nodeId -> true (subtree folded)
+  // document/write state
+  doc: null,                // active doc node {id,label,...}
+  wlines: [],               // parsed write-buffer lines [{indent, tokens:[{type,raw,..}]}]
+  wcur: 0,                  // write cursor line index
+  wchip: -1,                // index of marker chip under cursor in current line (-1 none)
+  // augment + suggest
+  suggest: [],              // last suggest[] HUD
+  lastDetail: null,
+  pendingNodes: {},         // id -> true while model fills (pulse)
+  // dot-repeat
+  lastOp: null,             // {type:'augment'|'shift'|'send'|'strip', ...}
+  // lens prompt
+  awaitingLens: false,
+  // op feedback line
+  opline: "",
+};
+
+//------------------------------------------------------- toast -------------------------------------
+let toastT=null;
+function toast(msg, kind){
+  const el=$("toast"); el.textContent=msg; el.className="on"+(kind?(" "+kind):"");
+  clearTimeout(toastT); toastT=setTimeout(()=>el.className="", 2200);
+}
+
+//------------------------------------------------------- space helpers -----------------------------
+function spaceOf(node){
+  // Membership is the PERSISTED corpus field node.space (server truth, survives a fresh session).
+  // Legacy nodes (no node.space) default to space 1 — a FIXED default, never the active space, so a
+  // cleared-localStorage session can never collapse every node into whatever space is showing.
+  return typeof node.space === "number" ? node.space : 1;
+}
+function ensureSpaceKnown(sp){ if(!S.knownSpaces.includes(sp)){ S.knownSpaces.push(sp); S.knownSpaces.sort((a,b)=>a-b); LS.set("knownSpaces",S.knownSpaces);} }
+
+//------------------------------------------------------- data load ---------------------------------
+async function reload(){
+  const [nodes, marksR] = await Promise.all([ getJSON("/nodes"), getJSON("/marks") ]);
+  S.nodes = nodes;
+  S.marks = marksR.marks || [];
+  // Derive the chip set from PERSISTED membership: union of [1], every space that actually holds a node
+  // (corpus truth), and the localStorage chips (keeps an empty just-created space alive within a session).
+  // Without this, a fresh session would persist a space-2 node but show no chip 2 → node unreachable.
+  const fromCorpus = [...new Set(S.nodes.map(spaceOf))];
+  const known = new Set([1, ...fromCorpus, ...S.knownSpaces]);
+  S.knownSpaces = [...known].sort((a,b)=>a-b);
+  LS.set("knownSpaces", S.knownSpaces);
+  rebuildBuffer();
+  resolveActiveDoc();
+  render();
+}
+
+// Build the two column buffers for the active space (origin split made visible):
+//   WORKBENCH (S.buffer) = COMMITTED nodes only, as a tree (roots + committed subtrees, fold/hoist apply).
+//   QUEUE     (S.queue)  = PROPOSAL nodes only, FLAT, each carrying a short source-ref for provenance.
+// Documents are excluded from both — they live in the document column.
+function rebuildBuffer(){
+  const inSpace = S.nodes.filter(n => spaceOf(n)===S.activeSpace && n.kind!=="document");
+  const committed = inSpace.filter(n => n.status!=="proposal");
+  const proposals = inSpace.filter(n => n.status==="proposal");
+  const byId = Object.fromEntries(committed.map(n=>[n.id,n]));
+  const childrenOf = id => committed.filter(n => (n.parent===id) || (n.parents&&n.parents.includes(id)))
+                                  .sort((a,b)=>(a.siblingOrder||0)-(b.siblingOrder||0));
+  const rows=[];
+  const hoist = S.hoistRoot && byId[S.hoistRoot] ? S.hoistRoot : null;
+  const seen=new Set();
+  function walk(node, depth){
+    if (seen.has(node.id)) return; seen.add(node.id);
+    rows.push({ node, depth });
+    if (S.folded[node.id]) return;
+    for (const c of childrenOf(node.id)) walk(c, depth+1);
+  }
+  if (hoist){
+    walk(byId[hoist], 0);
+  } else {
+    // roots: committed nodes whose parent is not a committed node in this space (or no parent)
+    const roots = committed.filter(n => !n.parent || !byId[n.parent]);
+    roots.forEach(r=>walk(r,0));
+  }
+  // any committed in-space node not reached (orphan whose parent is elsewhere) appended at end
+  committed.forEach(n=>{ if(!seen.has(n.id)) rows.push({node:n, depth:0, orphan:true}); });
+  S.buffer = rows;
+  if (S.cursor >= rows.length) S.cursor = Math.max(0, rows.length-1);
+
+  // queue: flat proposal list, newest-friendly (created order), with a source-ref derived from the parent
+  S.queue = proposals
+    .sort((a,b)=>(a.created||"").localeCompare(b.created||""))
+    .map(n => ({ node:n, src:srcRefFor(n) }));
+  if (S.qCursor >= S.queue.length) S.qCursor = Math.max(0, S.queue.length-1);
+}
+// short provenance label for a queue proposal — the workbench node it was cast/forked/adjudicated from.
+function srcRefFor(n){
+  const pid = (n.parents&&n.parents[0]) || n.parent;
+  if (!pid) return "";
+  const p = S.nodes.find(x=>x.id===pid);
+  return p ? shortLabel(p.label, 14) : shortId(pid);
+}
+
+function resolveActiveDoc(){
+  const docId = S.activeDoc[S.activeSpace];
+  S.doc = docId ? (S.nodes.find(n=>n.id===docId) || null) : null;
+  if (S.doc) parseDoc();
+  else S.wlines=[];
+}
+function docsInSpace(){ return S.nodes.filter(n=>n.kind==="document" && spaceOf(n)===S.activeSpace); }
+
+//------------------------------------------------------- marker / write parsing --------------------
+// A document body is plain text. Lines may carry leading indentation (· levels). Markers are tokens:
+//   [^id]  ref guidepost   [>N] send   [<N] backlink. Everything else is literal prose.
+const MARK_RE = /\[\^([a-zA-Z0-9_-]+)\]|\[>(\d+)\]|\[<(\d+)\]/g;
+function parseDoc(){
+  const body = S.doc.label || "";
+  S.wlines = body.split("\n").map(parseWLine);
+  if (S.wlines.length===0) S.wlines=[parseWLine("")];
+  if (S.wcur >= S.wlines.length) S.wcur = S.wlines.length-1;
+}
+function parseWLine(raw){
+  // leading indentation encoded as runs of two spaces (front-end indent operator output)
+  let indent=0; let rest=raw;
+  const m = rest.match(/^( +)/);
+  if (m){ indent = Math.floor(m[1].length/2); rest = rest.slice(m[1].length); }
+  // tokenize into prose + chips
+  const tokens=[]; let last=0; let mm; MARK_RE.lastIndex=0;
+  while ((mm=MARK_RE.exec(rest))){
+    if (mm.index>last) tokens.push({type:"text", raw:rest.slice(last,mm.index)});
+    if (mm[1]!=null) tokens.push({type:"ref", id:mm[1], raw:mm[0]});
+    else if (mm[2]!=null) tokens.push({type:"send", n:Number(mm[2]), raw:mm[0]});
+    else tokens.push({type:"back", n:Number(mm[3]), raw:mm[0]});
+    last = mm.index+mm[0].length;
+  }
+  if (last<rest.length) tokens.push({type:"text", raw:rest.slice(last)});
+  if (tokens.length===0) tokens.push({type:"text", raw:""});
+  return { indent, tokens };
+}
+function wlineToText(l){
+  return "  ".repeat(l.indent) + l.tokens.map(t=>t.raw).join("");
+}
+function docBodyFromLines(){ return S.wlines.map(wlineToText).join("\n"); }
+async function saveDoc(){
+  if (!S.doc) return;
+  const body = docBodyFromLines();
+  const r = await post(`/nodes/${S.doc.id}/label`, { label: body });
+  S.doc.label = body;
+  // keep node list in sync
+  const idx=S.nodes.findIndex(n=>n.id===S.doc.id); if(idx>=0) S.nodes[idx].label=body;
+}
+function markersInLine(l){ return l.tokens.filter(t=>t.type!=="text"); }
+function curWline(){ return S.wlines[S.wcur]; }
+
+//------------------------------------------------------- rendering ---------------------------------
+const VERB_HUD = {
+  HUMAN: [
+    ["←→","focus col (doc·workbench·queue)"],["↑↓","move in col"],["0-9","jump N"],
+    ["Enter","accept◦ / insert● / write"],["d","discard ◦"],["i","insert ● → doc"],["p","accept (alias)"],
+    ["n","note → workbench ●"],["m","mark"],["C","clear @"],["e","edit"],
+    ["h","hoist"],["N","new-doc"],["z","fold"],["Tab","cycle"],["'","@-strip"],["u","undo"],["?","help"],
+    ["Ctrl-N","new-space"],["Ctrl-1..9","space"],["Ctrl-B","buffers"],["Space","AUGMENT"]
+  ],
+  AUGMENT: [
+    ["c","cast N → queue"],["f","fork → queue"],["a","adjudicate @ → queue"],["s","synthesize @ → queue"],["t","distill → queue"],["l","lens → queue"],["Esc","HUMAN"]
+  ],
+  "WRITE-NORMAL": [
+    ["i/a","INSERT"],["] [","marker motion"],["x","strip ref"],["Enter","peek"],
+    [">N","send to N"],[">/<","indent"],[".","repeat"],["Esc","HUMAN"]
+  ],
+  "WRITE-INSERT": [["…","literal prose"],["Esc","NORMAL"]]
+};
+// single-letter AUGMENT verb keys — derived, not hardcoded — used to hint "press Space first" in HUMAN.
+const AUGMENT_KEYS = new Set(VERB_HUD.AUGMENT.map(([k])=>k).filter(k=>k.length===1));
+
+function render(){
+  // modeline
+  const baseMode = S.mode.startsWith("WRITE") ? "WRITE" : S.mode;
+  const tag=$("modetag"); tag.className="modetag "+baseMode; tag.textContent = S.mode;
+  $("ml-space").textContent = S.activeSpace;
+  $("ml-doc").textContent = S.doc ? shortLabel(S.doc.label, 22) : "—";
+  $("ml-hoist").innerHTML = S.hoistRoot ? `<span class="seg">hoist <b>${shortId(S.hoistRoot)}</b></span>` : "";
+  $("pending").textContent = S.pending ? "count "+S.pending : "";
+  $("opline").textContent = S.opline || "";
+  // spaces chips
+  $("spaces").innerHTML = S.knownSpaces.map(sp=>`<span class="spchip ${sp===S.activeSpace?'on':''}">${sp}</span>`).join("");
+
+  // column-focus rails: light the column the modal cursor lives in
+  $("writecol").className = "col"+(S.col==="document"?" colfocus":"");
+  $("workbenchcol").className = "col"+(S.col==="workbench"?" colfocus":"");
+  $("queuecol").className = "col"+(S.col==="queue"?" colfocus":"");
+
+  renderMarks();
+  renderBench();
+  renderQueue();
+  renderWrite();
+  renderHUD();
+}
+
+function shortLabel(s,n){ s=(s||"").replace(/\s+/g," ").trim(); return s.length>n? s.slice(0,n-1)+"…":s; }
+function shortId(id){ return (id||"").slice(0,7); }
+function nodeById(id){ return S.nodes.find(n=>n.id===id); }
+
+function renderMarks(){
+  const wrap=$("markitems");
+  if (!S.marks.length){ wrap.innerHTML='<span style="color:var(--dimmer)">no marks — m to mark · \' to enter strip</span>'; return; }
+  wrap.innerHTML = S.marks.map((id,i)=>{
+    const n=nodeById(id); const sp=n?spaceOf(n):"?";
+    const sel = S.inMarkStrip && i===S.markStripIdx;
+    return `<span class="markitem ${sel?'sel':''}"><span class="sp">${sp}·</span>${shortId(id)} ${n?shortLabel(n.label,14):"(gone)"}</span>`;
+  }).join("");
+}
+
+// WORKBENCH column — committed material, ● glyph, the tree (fold/hoist/marks live here).
+function renderBench(){
+  const bench=$("bench"); const empty=$("benchempty");
+  const focused = S.col==="workbench";
+  $("ch-bench").textContent = `· ${S.buffer.length} kept`;
+  if (!S.buffer.length){ bench.innerHTML=""; empty.style.display="block"; return; }
+  empty.style.display="none";
+  const html = S.buffer.map((row,i)=>{
+    const n=row.node;
+    const rel = i - S.cursor;
+    const rnum = i===S.cursor ? "0" : String(Math.abs(rel));
+    const tree = treeGlyph(row.depth, row);
+    const marked = S.marks.includes(n.id);
+    const dimspace = spaceOf(n)!==S.activeSpace;
+    const isCur = i===S.cursor;
+    const cls = ["row", isCur?"cur":"", (isCur&&!focused)?"dimcur":"", "committed", marked?"marked":"",
+                 dimspace?"dimspace":""].filter(Boolean).join(" ");
+    return `<div class="${cls}" data-i="${i}">`+
+           `<span class="rnum">${rnum}</span>`+
+           `<span class="glyph">●</span>`+
+           `<span class="tree">${tree}</span>`+
+           `<span class="body">${escapeHtml(shortLabel(n.label, 200))}`+
+           (S.folded[n.id]?' <span class="badge">▸ folded</span>':'')+`</span>`+
+           `</div>`;
+  }).join("");
+  bench.innerHTML = html;
+  if (focused){ const cur=bench.querySelector(".row.cur"); if(cur) cur.scrollIntoView({block:"nearest"}); }
+}
+// QUEUE column — ephemeral proposals, ◦ glyph, flat list with source-ref. ENTER accepts the focused item.
+function renderQueue(){
+  const q=$("queue"); const empty=$("queueempty");
+  const focused = S.col==="queue";
+  $("ch-queue").textContent = `· ${S.queue.length} offer${S.queue.length!==1?'s':''}`;
+  if (!S.queue.length){ q.innerHTML=""; empty.style.display="block"; return; }
+  empty.style.display="none";
+  const html = S.queue.map((row,i)=>{
+    const n=row.node;
+    const rel = i - S.qCursor;
+    const rnum = i===S.qCursor ? "0" : String(Math.abs(rel));
+    const marked = S.marks.includes(n.id);
+    const pulsing = S.pendingNodes[n.id];
+    const isCur = i===S.qCursor;
+    const badge = `<span class="badge prop">${n.schema||n.kind||'prop'}</span>`;
+    const src = row.src ? `<span class="srcref">◂ ${escapeHtml(row.src)}</span>` : "";
+    const cls = ["row", isCur?"cur":"", (isCur&&!focused)?"dimcur":"", "proposal", marked?"marked":"",
+                 pulsing?"pulse":""].filter(Boolean).join(" ");
+    return `<div class="${cls}" data-i="${i}">`+
+           `<span class="rnum">${rnum}</span>`+
+           `<span class="glyph">◦</span>`+
+           `<span class="body">${escapeHtml(shortLabel(n.label, 200))}${badge}${src}</span>`+
+           `</div>`;
+  }).join("");
+  q.innerHTML = html;
+  if (focused){ const cur=q.querySelector(".row.cur"); if(cur) cur.scrollIntoView({block:"nearest"}); }
+}
+function treeGlyph(depth,row){
+  if (row.orphan) return "· ";
+  if (depth===0) return "";
+  return "  ".repeat(depth-1) + "└ ";
+}
+
+function renderWrite(){
+  const w=$("write");
+  if (!S.doc){ w.innerHTML='<div id="writeempty">no active document — press <b>N</b> to mint one, then <b>Enter</b> to write</div>'; return; }
+  $("ch-write").textContent = `· ${shortLabel(S.doc.label?S.doc.label.split("\n")[0]:"",30)} · ${S.wlines.length} lines`;
+  const writing = S.mode.startsWith("WRITE");
+  let html = `<div class="docname">▸ ${escapeHtml(docName())}</div>`;
+  html += S.wlines.map((l,li)=>{
+    const isCur = writing && li===S.wcur;
+    let inner = `<span class="indent">${"··".repeat(l.indent)}</span>`;
+    let chipIdx=0;
+    l.tokens.forEach((t,ti)=>{
+      if (t.type==="text"){
+        inner += escapeHtml(t.raw);
+      } else {
+        const chipCls = t.type==="ref"?"ref":t.type==="send"?"send":"back";
+        const onChip = isCur && S.mode==="WRITE-NORMAL" && chipIdx===S.wchip;
+        let label;
+        if (t.type==="ref"){ const rn=nodeById(t.id); label="^"+(rn?shortLabel(rn.label,16):t.id); }
+        else if (t.type==="send"){ label="▸"+t.n; }
+        else { label="◂"+t.n; }
+        inner += `<span class="chip ${chipCls} ${onChip?'cur':''}">${escapeHtml(label)}</span>`;
+        chipIdx++;
+      }
+    });
+    if (isCur && S.mode==="WRITE-INSERT") inner += '<span class="caret ins"></span>';
+    else if (isCur && S.mode==="WRITE-NORMAL" && S.wchip<0) inner += '<span class="caret"></span>';
+    return `<div class="wline ${isCur?'cur':''}">${inner||"&nbsp;"}</div>`;
+  }).join("");
+  w.innerHTML = html;
+  const cur=w.querySelector(".wline.cur"); if(cur) cur.scrollIntoView({block:"nearest"});
+}
+function docName(){ const t=(S.doc.label||"").split("\n")[0].replace(MARK_RE,"").trim(); return t||"(untitled document)"; }
+
+function renderHUD(){
+  const hud=$("hud");
+  const keys = VERB_HUD[S.mode] || [];
+  let html = `<div class="grp">`+keys.map(([k,v])=>`<span><kbd>${k}</kbd> ${v}</span>`).join("")+`</div>`;
+  if (S.suggest.length && (S.mode==="HUMAN"||S.mode==="AUGMENT")){
+    html += `<div class="grp"><span class="fade">offers:</span>`+S.suggest.map(s=>
+      `<span class="sg"><kbd>${s.mnemonic||s.verb}</kbd> ${escapeHtml(s.verb)}${s.why?` — ${escapeHtml(shortLabel(s.why,40))}`:""}</span>`).join("")+`</div>`;
+  }
+  hud.innerHTML = html;
+}
+
+// help HUD — the full per-mode keymap as an explicit overlay (the ? affordance the footer alone never surfaced).
+// Offer-only: renders the static VERB_HUD table; never invokes a verb. Built independent of render() so it can't flicker.
+function toggleHelpHud(){
+  const hh=$("helphud");
+  if (hh.classList.contains("on")){ hh.classList.remove("on"); return; }
+  $("helphud-body").innerHTML = Object.entries(VERB_HUD).map(([mode,keys])=>
+    `<div class="hh-grp"><div class="hh-mode">${escapeHtml(mode)}</div>`+
+    keys.map(([k,v])=>`<div class="hh-row"><kbd>${escapeHtml(k)}</kbd><span class="v">${escapeHtml(v)}</span></div>`).join("")+
+    `</div>`).join("");
+  hh.classList.add("on");
+}
+
+function escapeHtml(s){ return (s||"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c])); }
+
+//------------------------------------------------------- cursor / current node ---------------------
+// FOCUS-AWARE: the "current node" is the focused column's current item. This single indirection keeps
+// doMark/doPromote/doDiscard/doEdit/runFork/doInsert correct without per-handler column branching.
+function curRow(){ return S.col==="queue" ? S.queue[S.qCursor] : S.buffer[S.cursor]; }
+function curNode(){ const r=curRow(); return r?r.node:null; }
+function wbRow(){ return S.buffer[S.cursor]; }       // workbench-column row regardless of focus
+function wbNode(){ const r=wbRow(); return r?r.node:null; }
+function moveCursor(d){
+  if (S.col==="queue"){ if(!S.queue.length)return; S.qCursor=Math.max(0,Math.min(S.queue.length-1,S.qCursor+d)); }
+  else { if(!S.buffer.length)return; S.cursor=Math.max(0,Math.min(S.buffer.length-1,S.cursor+d)); }
+}
+// column motion: ←/→ move focus across DOCUMENT | WORKBENCH | QUEUE
+const COLS = ["document","workbench","queue"];
+function moveCol(d){
+  const i = COLS.indexOf(S.col);
+  const ni = Math.max(0, Math.min(COLS.length-1, i+d));
+  if (ni===i) return false;
+  S.col = COLS[ni]; render(); return true;
+}
+// ace-jump target: relative N up (toward 0) — we treat a leading count as "this many lines from cursor",
+// resolving sign by nearest match isn't needed; convention: count addresses the item that many rows ABOVE,
+// or below if none above. Simpler & predictable: count = absolute row distance UP; if out of range, clamp.
+function aceTarget(count){
+  // address the item `count` lines from the cursor in the FOCUSED column. Prefer downward (forward in
+  // buffer) by default, matching the relative numbers shown. Use down; if past end, go up.
+  const buf = S.col==="queue" ? S.queue : S.buffer;
+  const cur = S.col==="queue" ? S.qCursor : S.cursor;
+  let idx = cur + count;
+  if (idx>=buf.length) idx = cur - count;
+  return Math.max(0, Math.min(buf.length-1, idx));
+}
+// set the focused column's cursor (ace-jump lands here).
+function setFocusedCursor(idx){ if(S.col==="queue") S.qCursor=idx; else S.cursor=idx; }
+
+//==================================================================================================
+// HAND ENGINE (HUMAN mode) — immediate, no model
+//==================================================================================================
+async function doNote(){
+  const onNode = curNode();
+  openInput("note", "", async (text)=>{
+    if (!text.trim()) return;
+    const parent = onNode ? onNode.id : undefined; // note on a node = subnode; empty space = root
+    const n = await post("/nodes", { label: text.trim(), parent, kind: parent?"note":"root", space: S.activeSpace });
+    ensureSpaceKnown(S.activeSpace);
+    await reload();
+    // HUMAN authoring lands committed in the WORKBENCH (origin split) — focus it and park on the new node
+    S.col="workbench";
+    const i=S.buffer.findIndex(r=>r.node.id===n.id); if(i>=0) S.cursor=i;
+    render();
+    toast("noted "+shortId(n.id)+" → workbench (committed)", "good");
+    recordUndo({type:"discard", id:n.id});
+  });
+}
+async function doMark(target){
+  const n = target || curNode(); if(!n){ toast("nothing to mark"); return; }
+  const r = await post(`/marks/${n.id}`); S.marks = r.marks||[];
+  render(); toast((S.marks.includes(n.id)?"marked ":"unmarked ")+shortId(n.id));
+}
+// HUMAN-invoked clear of the whole @-set (the operand set for adjudicate/synthesize).
+// Never auto-called after a model verb — clearing is a deliberate human gesture (inviolate #1).
+async function doClearMarks(){
+  if (!S.marks.length){ toast("no marks to clear"); return; }
+  const had = S.marks.length;
+  const r = await del("/marks"); S.marks = r.marks||[];
+  S.inMarkStrip=false; S.markStripIdx=0;
+  render(); toast(`cleared ${had} mark${had!==1?'s':''}`, "good");
+}
+// ACCEPT (ENTER on a queue item) — the human-invoked queue→workbench move (inviolate #1). strike promotes
+// the ephemeral proposal to committed (persisted); the node leaves the QUEUE and appears in the WORKBENCH.
+async function doPromote(){
+  const n = curNode(); if(!n){ toast("nothing here"); return; }
+  if (n.status!=="proposal"){ toast("already committed — only queue offers accept", "warn"); return; }
+  try{
+    await post(`/nodes/${n.id}/promote`);   // strike round-trips node.space (read→serialize); membership already persisted
+    await reload();
+    // accepted offer moved QUEUE → WORKBENCH: follow it there so the user sees their new material
+    S.col="workbench";
+    const i=S.buffer.findIndex(x=>x.node.id===n.id); if(i>=0)S.cursor=i;
+    render(); toast("accepted "+shortId(n.id)+" → workbench (committed, persisted)", "good");
+  }catch(e){ toast("accept failed: "+e.message, "bad"); }
+}
+async function doDiscard(){
+  const n = curNode(); if(!n){ toast("nothing here"); return; }
+  try{ await post(`/nodes/${n.id}/discard`); await reload(); render(); toast("discarded "+shortId(n.id)+" — u to restore");
+       recordUndo({type:"restore", id:n.id}); }
+  catch(e){ toast("discard failed: "+e.message, "bad"); }
+}
+async function doEdit(){
+  const n = curNode(); if(!n){ toast("nothing to edit"); return; }
+  openInput("edit", n.label, async (text)=>{
+    await post(`/nodes/${n.id}/label`, { label: text });
+    await reload(); render(); toast("edited "+shortId(n.id));
+  });
+}
+function doHoist(){
+  const n = curNode(); if(!n) return;
+  if (S.hoistRoot===n.id){ S.hoistRoot=null; toast("hoist released"); }
+  else { S.hoistRoot=n.id; toast("hoisted into "+shortId(n.id)+" — ← / Esc to pop"); }
+  S.cursor=0; rebuildBuffer(); render();
+}
+function popHoist(){ if(S.hoistRoot){ S.hoistRoot=null; S.cursor=0; rebuildBuffer(); render(); return true;} return false; }
+function doFold(){
+  const n=curNode(); if(!n)return; S.folded[n.id]=!S.folded[n.id]; rebuildBuffer(); render();
+}
+function doCycleSiblings(){
+  // move cursor to next sibling group at this depth (next node with same depth)
+  const r=curRow(); if(!r)return;
+  for(let i=S.cursor+1;i<S.buffer.length;i++){ if(S.buffer[i].depth===r.depth){ S.cursor=i; render(); return; } }
+  for(let i=0;i<S.cursor;i++){ if(S.buffer[i].depth===r.depth){ S.cursor=i; render(); return; } }
+}
+
+//--- workspaces ---
+function switchSpace(sp){
+  S.activeSpace=sp; LS.set("activeSpace",sp); ensureSpaceKnown(sp);
+  S.hoistRoot=null; S.cursor=0; S.mode="HUMAN";
+  rebuildBuffer(); resolveActiveDoc(); render();
+  toast("space "+sp);
+}
+function newSpace(){
+  let sp=1; while(S.knownSpaces.includes(sp)) sp++;
+  ensureSpaceKnown(sp); switchSpace(sp); toast("new space "+sp+" — clean slate (no file until note)", "good");
+}
+
+//--- documents ---
+async function newDoc(){
+  openInput("new document title", "", async (title)=>{
+    const label = (title.trim()||"untitled") ; // first line is the title; body grows below
+    const n = await post("/nodes", { label, kind:"document", space: S.activeSpace });
+    ensureSpaceKnown(S.activeSpace);
+    S.activeDoc[S.activeSpace]=n.id; LS.set("activeDoc",S.activeDoc);
+    await reload(); render(); toast("document "+shortId(n.id)+" minted & active — press Enter to write", "good");
+  });
+}
+function openBufferLine(){
+  const docs=docsInSpace();
+  if(!docs.length){ toast("no documents — N to mint one"); return; }
+  S._buflineDocs=docs; S._buflineIdx=docs.findIndex(d=>d.id===S.activeDoc[S.activeSpace]); if(S._buflineIdx<0)S._buflineIdx=0;
+  $("bufline-rows").innerHTML = docs.map((d,i)=>
+    `<div class="bl-row ${i===S._buflineIdx?'cur':''} ${d.id===S.activeDoc[S.activeSpace]?'active':''}">`+
+    `<span class="n">${i+1}</span><span class="nm">${escapeHtml(shortLabel(d.label.split("\n")[0],36))}</span></div>`).join("");
+  $("bufline").className="on"; S._bufline=true;
+}
+function closeBufferLine(){ $("bufline").className=""; S._bufline=false; }
+function selectBuffer(i){
+  const d=S._buflineDocs[i]; if(!d)return;
+  S.activeDoc[S.activeSpace]=d.id; LS.set("activeDoc",S.activeDoc);
+  resolveActiveDoc(); closeBufferLine(); render(); toast("buffer → "+shortLabel(d.label.split("\n")[0],20));
+}
+
+// ENTER dispatcher — the right→left flow on one key. Each column advances its focused item one step left:
+//   queue   → accept (promote the offer into the workbench)
+//   workbench → insert (project the committed node into the document as [^ref])
+//   document → write  (enter the WRITE buffer to author prose around the markers)
+function doEnter(){
+  if (S.col==="queue"){
+    if (!S.queue.length){ toast("queue empty — Space then a verb to fill it"); return; }
+    doPromote(); return;
+  }
+  if (S.col==="workbench"){
+    if (!S.buffer.length){ toast("workbench empty — n to note a seed"); return; }
+    doInsert(); return;
+  }
+  // document column
+  if (S.doc) enterWrite(); else toast("no active document — N to mint");
+}
+
+//--- insert: project a WORKBENCH (committed) node into the doc as [^id] at the doc cursor ---
+// Only committed material projects into the deliverable — an un-accepted queue offer must be accepted first.
+async function doInsert(){
+  if(!S.doc){ toast("no active document — N to mint one", "warn"); return; }
+  const n = wbNode(); if(!n){ toast("nothing in the workbench to insert"); return; }
+  if (n.status==="proposal"){ toast("accept it first (Enter in queue) — only committed material projects", "warn"); return; }
+  // build the marker line(s): workbench cursor node, or the whole @-set in mark order if marks exist
+  const ids = S.marks.length ? S.marks.slice() : [n.id];
+  // inherit depth of the line above the doc cursor (default sibling); insert AFTER current doc line
+  const aboveIndent = S.wlines[S.wcur] ? S.wlines[S.wcur].indent : 0;
+  let at = S.wcur+1;
+  ids.forEach(id=>{
+    const line = parseWLine("  ".repeat(aboveIndent)+`[^${id}]`);
+    S.wlines.splice(at,0,line); at++;
+  });
+  S.wcur = at-1; S.wchip = 0;
+  await saveDoc(); render();
+  toast(`inserted ${ids.length} ref${ids.length>1?'s':''} into ${shortId(S.doc.id)}`, "good");
+}
+
+//==================================================================================================
+// AUGMENT ENGINE — model door. Output ALWAYS lands on the bench as proposals (never into a document).
+//==================================================================================================
+async function runStructure(verb, inputs, parents, schema, opMsg){
+  S.opline = opMsg||(`${verb}…`); render();
+  let data;
+  try{ data = await post("/structure", { verb, inputs }); }
+  catch(e){ S.opline=""; toast("model error: "+e.message, "bad"); render(); return; }
+  // land results on the bench as proposals
+  const landed=[];
+  if (verb==="fork" && data.results && data.results.length){
+    for (const r of data.results){
+      const p = await post("/proposals", { label:r, parents, kind:"fork", schema:"fork", space:S.activeSpace });
+      landed.push(p);
+    }
+  } else if (verb==="cast"){
+    // cast = N divergent angles. core has no 'cast' verb → we used 'fork' under the hood (see runCast)
+    // (this branch unused; runCast handles cast specifically)
+  } else {
+    // adjudicate/distill/synthesize/lens/etc → one proposal carrying short + sections flattened
+    const text = composeFromSections(data);
+    const p = await post("/proposals", { label:text, parents, kind:"merge", schema:verb, space:S.activeSpace });
+    landed.push(p);
+  }
+  S.suggest = data.suggest||[];
+  S.lastDetail = { verb, short:data.short, sections:data.sections||[] };
+  showDetail();
+  S.opline=""; S.lastOp={type:"augment", verb, inputs, parents, schema};
+  await reload();
+  // model output lands in the QUEUE — focus it and park the queue cursor on the first offer so ENTER accepts it
+  if (landed[0]){ S.col="queue"; const i=S.queue.findIndex(r=>r.node.id===landed[0].id); if(i>=0)S.qCursor=i; }
+  render();
+  toast(`${verb}: ${landed.length} offer${landed.length!==1?'s':''} → queue · Enter to accept`, "good");
+}
+function composeFromSections(data){
+  const parts=[];
+  if (data.short) parts.push(data.short);
+  (data.sections||[]).forEach(s=>{ parts.push((s.label?`${s.label}: `:"")+s.content); });
+  return parts.join("\n\n") || data.short || "(empty)";
+}
+async function runCast(count){
+  const n=curNode(); if(!n){ toast("cast needs a node"); return; }
+  // cast = N divergent angles → use fork schema (closest proven verb that returns results[]), request count framings
+  const inputs=[n.label];
+  S.opline=`cast ${count}…`; render();
+  let data; try{ data=await post("/structure",{verb:"fork", inputs}); }
+  catch(e){ S.opline=""; toast("model error: "+e.message,"bad"); render(); return; }
+  let results = data.results||[];
+  if (!results.length && data.short) results=[data.short];
+  results = results.slice(0, Math.max(1,count));
+  const landed=[];
+  for (const r of results){ const p=await post("/proposals",{label:r,parents:[n.id],kind:"cast",schema:"cast",space:S.activeSpace}); landed.push(p); }
+  S.suggest=data.suggest||[]; S.lastDetail={verb:"cast",short:data.short,sections:results.map((r,i)=>({label:"angle "+(i+1),content:r}))}; showDetail();
+  S.opline=""; S.lastOp={type:"augment",verb:"cast",inputs,parents:[n.id]};
+  await reload();
+  if(landed[0]){ S.col="queue"; const i=S.queue.findIndex(r=>r.node.id===landed[0].id); if(i>=0)S.qCursor=i; }
+  render(); toast(`cast: ${landed.length} angles → queue · Enter to accept`, "good");
+}
+async function runFork(){
+  const n=curNode(); if(!n){ toast("fork needs a node"); return; }
+  await runStructure("fork", [n.label], [n.id], "fork", "fork…");
+}
+async function runAdjudicate(){
+  // SCOPE the operand to the ACTIVE space — adjudicate reconciles branches WITHIN one workspace.
+  // A global mark set that spans spaces would contaminate the merge with another workspace's nodes
+  // (the confirmed multi-ws bug). Out-of-space marks stay marked (not silently lost) — they remain
+  // available to synthesize, which is cross-space BY DESIGN. No auto-clear (inviolate #1).
+  const ids = S.marks.filter(id=>{ const n=nodeById(id); return n && spaceOf(n)===S.activeSpace; });
+  if (ids.length<2){ toast("adjudicate needs 2+ marks in this space (m to mark)", "warn"); return; }
+  const inputs = ids.map(id=>{ const n=nodeById(id); return n?n.label:""; }).filter(Boolean);
+  await runStructure("adjudicate", inputs, ids.slice(), "adjudicate", "adjudicate @…");
+}
+async function runSynthesize(){
+  if (S.marks.length<2){ toast("synthesize needs 2+ marks across spaces", "warn"); return; }
+  const inputs = S.marks.map(id=>{ const n=nodeById(id); return n?n.label:""; }).filter(Boolean);
+  // lands on the ACTIVE space's bench (where the cursor is now), carrying both source ids as parents
+  await runStructure("adjudicate", inputs, S.marks.slice(), "synthesize", "synthesize @ across spaces…");
+}
+async function runDistill(){
+  const n=curNode(); const inputs = S.marks.length?S.marks.map(id=>nodeById(id)?.label).filter(Boolean):(n?[n.label]:[]);
+  if(!inputs.length){ toast("distill needs a node or marks"); return; }
+  const parents = S.marks.length?S.marks.slice():(n?[n.id]:[]);
+  await runStructure("distill", inputs, parents, "distill", "distill…");
+}
+async function runLens(letter){
+  const n=curNode(); if(!n){ toast("lens needs a node"); return; }
+  const map={a:"antagonist",t:"temporal",e:"economic",s:"structural",f:"first-principles"};
+  const angle = map[letter];
+  if(!angle){ toast("unknown lens — a/t/e/s/f"); return; }
+  // lens is a schema category; we run the generic verb named for the specific angle
+  await runStructure(angle, [n.label], [n.id], "lens:"+angle, `lens ${angle}…`);
+}
+
+function showDetail(){
+  const d=S.lastDetail; if(!d){ return; }
+  $("detail-h").textContent = d.verb+" · "+(d.short||"");
+  $("detail-b").innerHTML = (d.sections||[]).map(s=>`<div class="sec"><div class="l">${escapeHtml(s.label||"")}</div><div class="c">${escapeHtml(s.content||"")}</div></div>`).join("") || `<div class="c">${escapeHtml(d.short||"")}</div>`;
+  $("detail").className="on";
+}
+function hideDetail(){ $("detail").className=""; }
+
+//==================================================================================================
+// WRITE ENGINE — the document buffer + marker protocol
+//==================================================================================================
+function enterWrite(){
+  if(!S.doc){ toast("no active document — N to mint, Ctrl-B to switch", "warn"); return; }
+  S.mode="WRITE-NORMAL"; S.wchip=-1; parseDoc(); render();
+}
+function leaveWrite(){ S.mode="HUMAN"; saveDoc(); render(); }
+
+// marker motion: ]/[ — jump to next/prev marker chip across lines
+function markerMotion(dir){
+  // gather (line,chipIndex) positions of all markers in order
+  const pos=[];
+  S.wlines.forEach((l,li)=>{ let ci=0; l.tokens.forEach(t=>{ if(t.type!=="text"){ pos.push({li,ci}); ci++; } }); });
+  if(!pos.length){ toast("no guideposts remain — section metabolized ✓","good"); S.wchip=-1; render(); return; }
+  // current absolute marker position
+  let curPos = pos.findIndex(p=>p.li===S.wcur && p.ci===S.wchip);
+  let next;
+  if (dir>0){ next = pos.find(p=> (p.li>S.wcur) || (p.li===S.wcur && p.ci>S.wchip)); if(!next) next=pos[0]; }
+  else { const before=pos.filter(p=> (p.li<S.wcur)||(p.li===S.wcur&&p.ci<S.wchip)); next = before.length?before[before.length-1]:pos[pos.length-1]; }
+  S.wcur=next.li; S.wchip=next.ci; render();
+}
+function curChipToken(){
+  const l=curWline(); if(!l||S.wchip<0)return null;
+  let ci=0; for(const t of l.tokens){ if(t.type!=="text"){ if(ci===S.wchip)return t; ci++; } } return null;
+}
+// strip: x on a [^id] ref → remove the token, leave prose
+async function stripMarker(){
+  const l=curWline(); const t=curChipToken();
+  if(!t){ toast("no marker under cursor (] to find one)"); return; }
+  if(t.type!=="ref"){ toast("x strips only [^id] guideposts","warn"); return; }
+  l.tokens = l.tokens.filter(x=>x!==t);
+  // collapse adjacent text
+  if(!l.tokens.length) l.tokens=[{type:"text",raw:""}];
+  S.wchip = Math.min(S.wchip, markersInLine(l).length-1);
+  await saveDoc(); render();
+  S.lastOp={type:"strip"};
+  // free completion signal
+  const remaining = S.wlines.reduce((a,l)=>a+markersInLine(l).length,0);
+  if(remaining===0) toast("no markers remain — artifact is pure your-prose ✓","good");
+  else toast("stripped guidepost");
+}
+// peek the referenced node
+function peekChip(){
+  const t=curChipToken();
+  if(!t){ toast("nothing to peek (] to a marker first)"); return; }
+  if(t.type==="ref"){ const n=nodeById(t.id); $("peek-h").textContent="peek · "+t.id; $("peek-b").textContent=n?n.label:"(node not found in corpus)"; $("peek").className="on"; }
+  else if(t.type==="send"||t.type==="back"){ $("peek-h").textContent=(t.type==="send"?"send → space ":"backlink ◂ space ")+t.n; $("peek-b").textContent="(provenance link to space "+t.n+")"; $("peek").className="on"; }
+}
+function closePeek(){ $("peek").className=""; }
+
+// indent operator (count > / <) — shift current line depth; with @-set / count shift a run
+async function indentLine(levels){
+  const l=curWline(); l.indent=Math.max(0, l.indent+levels);
+  await saveDoc(); render(); S.lastOp={type:"shift",levels};
+}
+// send operator: >N on the current line → flip into [>N], fires immediately, then becomes [<N] visually
+async function sendLine(space){
+  const l=curWline();
+  // append a [>N] then immediately flip to [<N] (the send "happened")
+  l.tokens.push({type:"back", n:space, raw:`[<${space}]`});
+  ensureSpaceKnown(space);
+  await saveDoc(); render(); S.lastOp={type:"send",space};
+  toast(`sent line → space ${space} (now backlinked ◂${space})`, "good");
+}
+
+//==================================================================================================
+// INPUT BAR (note / edit / titles) — keyboard text capture without leaking native editing into modes
+//==================================================================================================
+let inputCb=null;
+function openInput(label, initial, cb){
+  $("input-label").textContent=label;
+  const f=$("inputfield"); f.value=initial||"";
+  $("inputbar").className="on"; inputCb=cb;
+  setTimeout(()=>{ f.focus(); f.setSelectionRange(f.value.length,f.value.length); },0);
+}
+function closeInput(){ $("inputbar").className=""; inputCb=null; $("inputfield").blur(); }
+$("inputfield").addEventListener("keydown",(e)=>{
+  if(e.key==="Enter" && !e.shiftKey){ e.preventDefault(); const v=$("inputfield").value; const cb=inputCb; closeInput(); if(cb)cb(v); }
+  else if(e.key==="Escape"){ e.preventDefault(); closeInput(); toast("cancelled"); }
+  e.stopPropagation();
+});
+
+//==================================================================================================
+// UNDO (front-end, last hand-act) — small stack
+//==================================================================================================
+const undoStack=[];
+function recordUndo(act){ undoStack.push(act); if(undoStack.length>30)undoStack.shift(); }
+async function doUndo(){
+  const act=undoStack.pop(); if(!act){ toast("nothing to undo"); return; }
+  if(act.type==="discard"){
+    // undo a NOTE = discard the just-created node. Guard against an already-gone node.
+    if(!nodeById(act.id)){ toast("already gone — nothing to undo"); return; }
+    try{ await post(`/nodes/${act.id}/discard`); await reload(); render(); toast("undid note (discarded "+shortId(act.id)+")"); }
+    catch(e){ toast("undo failed: "+e.message,"bad"); }
+  } else if(act.type==="restore"){
+    // undo a DISCARD = restore the trashed node back into the corpus.
+    try{ const n=await post(`/nodes/${act.id}/restore`); await reload();
+         const i=S.buffer.findIndex(r=>r.node.id===act.id); if(i>=0)S.cursor=i;
+         render(); toast("restored "+shortId(act.id), "good"); }
+    catch(e){ toast("undo failed: "+e.message,"bad"); }
+  }
+}
+
+//==================================================================================================
+// KEY ROUTER — the modal heart
+//==================================================================================================
+function isDigit(k){ return k.length===1 && k>="0" && k<="9"; }
+
+document.addEventListener("keydown", async (e)=>{
+  // input bar handles its own keys
+  if ($("inputbar").classList.contains("on")) return;
+  // peek/detail close on Esc handled in routers
+  const k=e.key;
+
+  // help HUD overlay: Esc closes it before any mode router consumes the key
+  if ($("helphud").classList.contains("on") && k==="Escape"){ toggleHelpHud(); e.preventDefault(); return; }
+
+  // buffer-line modal (Ctrl-B) intercepts digits/Esc/arrows
+  if (S._bufline){
+    if (k==="Escape"){ closeBufferLine(); e.preventDefault(); return; }
+    if (isDigit(k)){ selectBuffer(Number(k)-1); e.preventDefault(); return; }
+    if (k==="ArrowUp"){ S._buflineIdx=Math.max(0,S._buflineIdx-1); openBufferLine(); e.preventDefault(); return; }
+    if (k==="ArrowDown"){ S._buflineIdx=Math.min(S._buflineDocs.length-1,S._buflineIdx+1); openBufferLine(); e.preventDefault(); return; }
+    if (k==="Enter"){ selectBuffer(S._buflineIdx); e.preventDefault(); return; }
+    e.preventDefault(); return;
+  }
+  // lens prompt intercepts a single letter
+  if (S.awaitingLens){
+    S.awaitingLens=false; $("lensprompt").className="";
+    if (k!=="Escape" && k.length===1) await runLens(k.toLowerCase());
+    e.preventDefault(); return;
+  }
+
+  // global: Ctrl-1..9 space switch, Ctrl-N new space, Ctrl-B buffers (work in any mode)
+  if (e.ctrlKey || e.metaKey){
+    if (k>="1" && k<="9"){ switchSpace(Number(k)); e.preventDefault(); return; }
+    if (k.toLowerCase()==="n"){ newSpace(); e.preventDefault(); return; }
+    if (k.toLowerCase()==="b"){ openBufferLine(); e.preventDefault(); return; }
+    return; // let other ctrl combos pass
+  }
+
+  // route by mode
+  if (S.mode==="HUMAN")              return routeHuman(e);
+  if (S.mode==="AUGMENT")            return routeAugment(e);
+  if (S.mode==="WRITE-NORMAL")       return routeWriteNormal(e);
+  if (S.mode==="WRITE-INSERT")       return routeWriteInsert(e);
+});
+
+//--- HUMAN ---
+async function routeHuman(e){
+  const k=e.key;
+  // close transient panes first
+  if (k==="Escape"){
+    if ($("peek").classList.contains("on")){ closePeek(); e.preventDefault(); return; }
+    if ($("detail").classList.contains("on")){ hideDetail(); e.preventDefault(); return; }
+    if (S.inMarkStrip){ S.inMarkStrip=false; render(); e.preventDefault(); return; }
+    if (popHoist()){ e.preventDefault(); return; }
+    S.pending=""; render(); e.preventDefault(); return;
+  }
+  // @-strip navigation mode
+  if (S.inMarkStrip){
+    if (k==="ArrowUp"){ S.markStripIdx=Math.max(0,S.markStripIdx-1); render(); }
+    else if (k==="ArrowDown"){ S.markStripIdx=Math.min(S.marks.length-1,S.markStripIdx+1); render(); }
+    else if (k==="m"){ const id=S.marks[S.markStripIdx]; if(id){ await post(`/marks/${id}`); const r=await getJSON("/marks"); S.marks=r.marks||[]; S.markStripIdx=Math.min(S.markStripIdx,S.marks.length-1); render(); } }
+    else if (k==="'"){ S.inMarkStrip=false; render(); }
+    e.preventDefault(); return;
+  }
+
+  // count prefix (ace-jump distance / verb count)
+  if (isDigit(k)){ S.pending+=k; render(); e.preventDefault(); return; }
+
+  const count = S.pending?Number(S.pending):0;
+  // resolve ace-jump: if a count is pending and a verb-letter pressed, address the item count rows away first
+  const applyAce = ()=>{ if(count){ setFocusedCursor(aceTarget(count)); S.pending=""; } };
+
+  switch(k){
+    case "ArrowUp":    moveCursor(-1); render(); break;
+    case "ArrowDown":  moveCursor(1);  render(); break;
+    case "ArrowLeft":  moveCol(-1); break;   // focus a column to the LEFT (toward DOCUMENT)
+    case "ArrowRight": moveCol(1);  break;   // focus a column to the RIGHT (toward QUEUE)
+    case " ":          S.mode="AUGMENT"; S.pending=""; render(); e.preventDefault(); break;
+    // ENTER advances the focused item one step LEFTWARD in the flow: queue→accept · workbench→insert · document→write
+    case "Enter":      doEnter(); break;
+    case "n":          applyAce(); doNote(); break;
+    case "m":          applyAce(); doMark(); break;
+    case "C":          doClearMarks(); break;
+    case "'":          if(S.marks.length){ S.inMarkStrip=true; S.markStripIdx=0; render(); } else toast("no marks to enter"); break;
+    case "p":          applyAce(); doPromote(); break;   // accept alias (queue→workbench), preserves promote-survives-reload
+    case "d":          applyAce(); doDiscard(); break;
+    case "e":          applyAce(); doEdit(); break;
+    case "h":          applyAce(); doHoist(); break;
+    case "i":          applyAce(); doInsert(); break;
+    case "N":          newDoc(); break;
+    case "u":          doUndo(); break;
+    case ".":          repeatLastOp(); break;
+    case "Tab":        doCycleSiblings(); e.preventDefault(); break;
+    case "z":          applyAce(); doFold(); break;
+    case "?":          toggleHelpHud(); break;
+    default:
+      // labeled AUGMENT verbs pressed in HUMAN need the Space crossing first — hint instead of silence.
+      // Set derived from VERB_HUD (no hardcoded verb list).
+      if (AUGMENT_KEYS.has(k)){ toast("press Space first to AUGMENT — "+k, "warn"); break; }
+      return; // genuinely unhandled — don't preventDefault, let browser shortcuts through
+  }
+  e.preventDefault();
+}
+function hasKids(id){ return S.nodes.some(n=>(n.parent===id)||(n.parents&&n.parents.includes(id))); }
+
+//--- AUGMENT ---
+async function routeAugment(e){
+  const k=e.key;
+  if (k==="Escape"){ S.mode="HUMAN"; S.pending=""; render(); e.preventDefault(); return; }
+  if (isDigit(k)){ S.pending+=k; render(); e.preventDefault(); return; }
+  const count = S.pending?Number(S.pending):0;
+  S.pending="";
+  switch(k){
+    case "c": await runCast(count||3); break;
+    case "f": await runFork(); break;
+    case "a": await runAdjudicate(); break;
+    case "s": await runSynthesize(); break;
+    case "t": await runDistill(); break;
+    case "l": S.awaitingLens=true; $("lensprompt").className="on"; render(); e.preventDefault(); return;
+    case ".": repeatLastOp(); break;
+    default: e.preventDefault(); return;
+  }
+  // return to HUMAN after a model verb (the augmentation line is a deliberate, single crossing)
+  S.mode="HUMAN"; render(); e.preventDefault();
+}
+
+//--- WRITE-NORMAL ---
+async function routeWriteNormal(e){
+  const k=e.key;
+  if ($("peek").classList.contains("on")){ if(k==="Escape"){ closePeek(); e.preventDefault(); } return; }
+  if (k==="Escape"){ S._pendGt=false; leaveWrite(); e.preventDefault(); return; }
+  // resolve a pending '>' FIRST (trailing digit = send to space N; anything else = indent one level).
+  // Must precede the digit guard, else the send target is swallowed as a count prefix.
+  if (S._pendGt){
+    S._pendGt=false;
+    if (isDigit(k)) await sendLine(Number(k));
+    else await indentLine(1);
+    e.preventDefault(); return;
+  }
+  if (isDigit(k)){ S.pending+=k; render(); e.preventDefault(); return; }
+  const count = S.pending?Number(S.pending):0; S.pending="";
+  switch(k){
+    case "i": case "a": S.mode="WRITE-INSERT"; S.wchip=-1; if(k==="a"&&!curWline()) {} render(); break;
+    case "ArrowUp":   S.wcur=Math.max(0,S.wcur-1); S.wchip=-1; render(); break;
+    case "ArrowDown": S.wcur=Math.min(S.wlines.length-1,S.wcur+1); S.wchip=-1; render(); break;
+    case "]": markerMotion(1); break;
+    case "[": markerMotion(-1); break;
+    case "x": await stripMarker(); break;
+    case "Enter": case " ": peekChip(); break;
+    case ">":
+      if (count){ await indentLine(count); }       // leading count = indent levels
+      else { S._pendGt=true; toast("> : trailing digit = send to space N · or > again to indent"); /* await next key */ }
+      break;
+    case "<": await indentLine(-(count||1)); break;
+    case ".": repeatLastOp(); break;
+    default: return; // unhandled — let it pass (pending '>' is resolved above, before the digit guard)
+  }
+  e.preventDefault();
+}
+
+//--- WRITE-INSERT ---
+async function routeWriteInsert(e){
+  const k=e.key;
+  if (k==="Escape"){ S.mode="WRITE-NORMAL"; saveDoc(); render(); e.preventDefault(); return; }
+  const l=curWline();
+  if (k==="Enter"){
+    // split line at end (simple: new line below, same indent)
+    const nl=parseWLine(""); nl.indent=l.indent;
+    S.wlines.splice(S.wcur+1,0,nl); S.wcur++; await saveDoc(); render(); e.preventDefault(); return;
+  }
+  if (k==="Backspace"){
+    // remove last char of last text token, or merge with previous line if empty
+    const lastTok = l.tokens[l.tokens.length-1];
+    if (lastTok && lastTok.type==="text" && lastTok.raw.length){ lastTok.raw=lastTok.raw.slice(0,-1); }
+    else if (lastTok && lastTok.type!=="text"){ l.tokens.pop(); } // delete a chip whole
+    else if (S.wcur>0){ const prev=S.wlines[S.wcur-1]; S.wlines.splice(S.wcur,1); S.wcur--; /* prev keeps */ }
+    await saveDoc(); render(); e.preventDefault(); return;
+  }
+  if (k.length===1){ // literal character, INCLUDING ] [ > < x
+    appendChar(l, k);
+    // re-parse the line so a freshly-typed marker becomes a chip
+    const txt=wlineToText(l); S.wlines[S.wcur]=parseWLine(txt);
+    await saveDoc(); render(); e.preventDefault(); return;
+  }
+}
+function appendChar(l, ch){
+  const last=l.tokens[l.tokens.length-1];
+  if (last && last.type==="text") last.raw+=ch;
+  else l.tokens.push({type:"text", raw:ch});
+}
+
+//--- dot-repeat ---
+async function repeatLastOp(){
+  const op=S.lastOp; if(!op){ toast("nothing to repeat"); return; }
+  if (op.type==="augment"){
+    if (op.verb==="cast") await runCast(3);
+    else if (op.verb==="fork") await runFork();
+    else { const n=curNode(); if(n) await runStructure(op.verb,[n.label],[n.id],op.verb,op.verb+"…(repeat)"); }
+  } else if (op.type==="shift"){ await indentLine(op.levels); }
+  else if (op.type==="send"){ await sendLine(op.space); }
+  else if (op.type==="strip"){ await stripMarker(); }
+}
+
+//==================================================================================================
+// boot
+//==================================================================================================
+(async function boot(){
+  try{ await reload(); }
+  catch(e){ toast("load failed: "+e.message,"bad"); }
+  render();
+})();
+</script>
+</body>
+</html>

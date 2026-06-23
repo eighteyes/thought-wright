@@ -1,0 +1,13 @@
+import { drive } from '/Users/god/projects/ai-jank/thought-wright/.ai/tmp/mk-driver.mjs'
+const d = await drive('http://localhost:8811/')
+console.log('=== press ? for help HUD ===')
+await d.press('?', 400)
+console.log(await d.text())
+await d.shot('/Users/god/projects/ai-jank/thought-wright/.ai/tests/shots/mk-A-3col-help.png')
+await d.press('?', 300) // close help (toggle)
+await d.press('Escape', 200)
+console.log('\n=== press a (note->workbench) ===')
+await d.press('a', 400)
+console.log('AFTER a, active:', JSON.stringify(await d.active()))
+console.log(await d.text())
+await d.close()
