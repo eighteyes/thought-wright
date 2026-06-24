@@ -41,8 +41,9 @@ async function runVerb(verb, args) {
   const nodes = ids.map(resolveAny);
   const meta = VERBS.find(v => v.name === verb);
   if (meta?.arity === "nary" && nodes.length < 2) return die(`${verb} needs 2+ nodes (got ${nodes.length})`);
-  process.stderr.write(`${verb} … (${nodes.length} node${nodes.length > 1 ? "s" : ""}, real model)\n`);
-  const j = await structure(verb, nodes.map(n => n.label));
+  const within = C.getConstraintMode() ? C.constraintDirective() : "";
+  process.stderr.write(`${verb} … (${nodes.length} node${nodes.length > 1 ? "s" : ""}, real model${within ? ", within constraints" : ""})\n`);
+  const j = await structure(verb, nodes.map(n => n.label), false, [], within);
   const parents = nodes.map(n => n.id);
   if ((verb === "fork" || verb === "cast" || verb === "stitch") && j.results.length) {
     const kindLabel = verb === "cast" ? "angles" : verb === "stitch" ? "transitions" : "framings";
@@ -92,6 +93,7 @@ const HELP = `wk — the Workshop as a verb over thought-as-files  (corpus: ${C.
   constrain: wk constrain <id> --inviolate|--anti   promote a node to a wall (shape on the document)
              wk constraints                       list the active inviolates / anti-shapes
              wk audit [<id>]                       judge a doc (subtree, or active doc) vs the constraints → findings on the bench
+             wk mode [on|off]                     constraint-mode: every augment op runs WITHIN the constraints (guardrail)
   compose:   wk mark <id> · wk marks · wk clear        (@ = the marked set as operand)
   bench:     wk bench                all ephemeral nodes in current space
              wk inbox [<id>]         ephemerals for a specific node (its queue)
@@ -237,6 +239,14 @@ try {
       const cs = C.listConstraints();
       if (!cs.length) { console.log("(no constraints — wk constrain <id> --inviolate|--anti)"); break; }
       cs.forEach(c => console.log(`${c.role === "inviolate" ? "◆" : "▮"} ${c.id.padEnd(22)} ${c.role.padEnd(11)} ${digest(c.wording)}`));
+      console.log(`constraint-mode: ${C.getConstraintMode() ? "ON — ops run within constraints" : "off"}  (wk mode on|off)`);
+      break;
+    }
+    case "mode": {
+      const sub = rest[0];
+      if (sub === "on" || sub === "off") C.setConstraintMode(sub === "on");
+      else if (sub === "toggle" || !sub) C.setConstraintMode(!C.getConstraintMode());
+      console.log(`constraint-mode: ${C.getConstraintMode() ? "ON — every augment op runs within the constraints" : "off"}`);
       break;
     }
     case "audit": {

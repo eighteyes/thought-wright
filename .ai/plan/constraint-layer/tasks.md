@@ -31,9 +31,9 @@ responsibilities:
 - [x] 3.4 HUMAN_REVIEW + commit — VERIFIED via real-Chrome harness (verify-constraint-web.cjs, PASS, 0 JS errors)
 - [~] deferred: per-node glyph on the bench; third-pane HUD navigation (rail is always-on, not focus-cycled)
 
-## Phase 4 — constraint-mode toggle · web + CLI
-- [ ] 4.1 toggle injects constraints into every augment op
-- [ ] 4.2 A/B verify + commit
+## Phase 4 — constraint-mode toggle · web + CLI ✓ 2026-06-24
+- [x] 4.1 toggle injects constraints into every augment op via the steer channel (NO door change — steer already plumbs to the prompt). Web: `` ` `` key + rail ◉within/○off. CLI: `wk mode on|off` persisted in .wk/.
+- [x] 4.2 verify — CLI: directive carries the block (PASS). Web: backtick → rail "within" + directive carries INVIOLATES (real Chrome, PASS). (Real-model A/B left to HUMAN_REVIEW eyeball.)
 
 ## Phase 5 — falsify + generate
 - [ ] 5.1 falsify (explicit strike: reword/kill constraint)

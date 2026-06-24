@@ -682,6 +682,7 @@ let marks     = new Set();
 let hoistRoot = null;
 let activePan = 'bench'; // 'bench' | 'doc'
 let constraints = [];   // constraint layer (RAM): [{ id, role:'inviolate'|'anti-shape', wording }] — promoted via g/G, shown in the rail, injected into audit
+let constraintMode = false;   // when on (`), every augment op runs WITHIN the constraints (guardrail) — injected via the steer channel
 let collapsed = new Set(); // node ids whose subtree is folded in the outline (, collapse · . expand)
 let libFilter = null;    // active AUGMENT library section filter (section key) — 1-9 sets, 0/repeat clears
 let tagFilter = null;    // active tag-collect filter (string) — bench shows only nodes carrying this tag
@@ -1356,7 +1357,8 @@ async function execVerb(verb, operand, elaboration = '', refNodes = null) {
   if (!inputNodes.length) { flash('nothing to operate on'); return; }
 
   const inputs  = inputNodes.map(n => n.label + (n.body ? '\n\n' + n.body : ''));
-  const steer   = (elaboration || '').trim();   // sent on a dedicated channel — NOT pushed into inputs (would mis-frame as a branch)
+  let steer     = (elaboration || '').trim();   // sent on a dedicated channel — NOT pushed into inputs (would mis-frame as a branch)
+  if (constraintMode && constraints.length) steer = [steer, constraintDirectiveWeb()].filter(Boolean).join('\n\n');   // guardrail: run this op WITHIN the walls
   const parentId = (inputNodes[0] || focusedNode)?.id || null;
   const fromIds  = inputNodes.length >= 2 ? inputNodes.map(n => n.id) : null;   // lineage: record operands only when 2+ marks made this node
   const verbName = VERB_DESC[verb]?.label || verb;
@@ -1575,15 +1577,29 @@ function renderHelpVerbs() {
 function serializeConstraintsWeb() {
   return constraints.map((c, i) => `[CONSTRAINT ${i + 1} — ${c.role}]\n${c.wording}`).join('\n\n');
 }
+// canonical directive (mirrors corpus.constraintDirective) — injected via steer when constraint-mode is on.
+function constraintDirectiveWeb() {
+  return constraints.length
+    ? `Honor the user's declared constraints in your output — these INVIOLATES must hold and ANTI-SHAPES must be avoided:\n${serializeConstraintsWeb()}`
+    : '';
+}
 function renderConstraintRail() {
   const rail = document.getElementById('constraintRail');
   if (!rail) return;
   rail.textContent = '';
-  if (!constraints.length) { rail.textContent = 'constraints: none — g inviolate · G anti-shape · A audit doc'; return; }
+  const mode = document.createElement('span');
+  mode.className = 'cz cz-mode';
+  mode.textContent = constraintMode ? '◉ within' : '○ off';
+  rail.appendChild(mode);
+  if (!constraints.length) {
+    const s = document.createElement('span'); s.className = 'cz';
+    s.textContent = '— g inviolate · G anti-shape · ` mode · A audit';
+    rail.appendChild(s); return;
+  }
   constraints.forEach(c => {
     const s = document.createElement('span');
     s.className = 'cz';
-    s.textContent = (c.role === 'inviolate' ? '◆ ' : '▮ ') + (c.wording || '').replace(/\s+/g, ' ').slice(0, 64);
+    s.textContent = (c.role === 'inviolate' ? '◆ ' : '▮ ') + (c.wording || '').replace(/\s+/g, ' ').slice(0, 60);
     rail.appendChild(s);
   });
 }
@@ -2064,6 +2080,8 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'G' && activePan === 'bench') { e.preventDefault(); promoteConstraintWeb('anti-shape'); }
   // audit the document against the active constraints — findings land as bench nodes
   else if (e.key === 'A' && activePan === 'bench') { e.preventDefault(); runAuditWeb(); }
+  // constraint-mode: every augment op runs WITHIN the constraints (guardrail) — toggle
+  else if (e.key === '`') { e.preventDefault(); constraintMode = !constraintMode; flash(`constraint-mode ${constraintMode ? 'ON — ops run within constraints' : 'off'}`); renderConstraintRail(); }
 
   else if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
   else if (e.key === 'Z' && e.shiftKey)  { e.preventDefault(); redo(); return; }

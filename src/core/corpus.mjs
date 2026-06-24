@@ -294,3 +294,11 @@ export const listConstraints = () =>
 export function serializeConstraints(list = listConstraints()) {
   return list.map((c, i) => `[CONSTRAINT ${i + 1} — ${c.role}]\n${c.wording}`).join("\n\n");
 }
+// constraint-mode: when on, every augment op runs WITHIN the constraints (the guardrail half). Persisted in .wk/.
+const constraintModeFile = () => join(globalMetaDir(), "constraint-mode");
+export const getConstraintMode = () => { try { return readFileSync(constraintModeFile(), "utf8").trim() === "on"; } catch { return false; } };
+export const setConstraintMode = on => { writeFileSync(constraintModeFile(), on ? "on" : "off"); return !!on; };
+// the directive injected via the steer channel so an op honors the walls (canonical wording — web mirrors it).
+export function constraintDirective(block = serializeConstraints()) {
+  return block ? `Honor the user's declared constraints in your output — these INVIOLATES must hold and ANTI-SHAPES must be avoided:\n${block}` : "";
+}

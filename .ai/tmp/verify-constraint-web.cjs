@@ -35,7 +35,17 @@ const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   const benchText = await page.evaluate(() => document.body.innerText);
   const landed = (benchText.match(/MOCK finding/g) || []).length;
 
+  // Phase 4 — constraint-mode toggle (backtick): rail shows "within", directive carries the block
+  await page.keyboard.press('`');
+  await page.waitForTimeout(150);
+  const modeOn = await page.evaluate(() => (typeof constraintMode !== 'undefined' ? constraintMode : null));
+  const railMode = await page.evaluate(() => document.getElementById('constraintRail').textContent);
+  const dirHasBlock = await page.evaluate(() => (typeof constraintDirectiveWeb === 'function' ? /INVIOLATES/.test(constraintDirectiveWeb()) : false));
+
   let pass = true, notes = [];
+  if (modeOn !== true && modeOn !== null) { pass = false; notes.push(`backtick did not turn constraint-mode on (got ${modeOn})`); }
+  if (!railMode.includes('within')) { pass = false; notes.push('rail did not show "within" after mode toggle'); }
+  if (!dirHasBlock) { pass = false; notes.push('constraintDirectiveWeb did not include the INVIOLATES block'); }
   if (nodeCount === 0) { pass = false; notes.push('no seed nodes to promote'); }
   if (!railAfterG.includes('◆')) { pass = false; notes.push(`rail missing inviolate glyph after g (got: ${JSON.stringify(railAfterG.slice(0, 60))})`); }
   if (consAfterG !== -1 && consAfterG !== 1) { pass = false; notes.push(`expected 1 constraint, got ${consAfterG}`); }
@@ -46,6 +56,7 @@ const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   console.log('rail after g:', JSON.stringify(railAfterG.slice(0, 80)));
   console.log('constraints after g:', consAfterG);
   console.log('audit findings landed:', landed);
+  console.log('constraint-mode after `:', modeOn, '· rail:', JSON.stringify(railMode.slice(0, 30)), '· directive carries block:', dirHasBlock);
   console.log(`${pass ? 'PASS' : 'FAIL'}${notes.length ? ' — ' + notes.join('; ') : ''}`);
   await browser.close();
   process.exit(pass ? 0 : 1);

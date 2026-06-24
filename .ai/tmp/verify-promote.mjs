@@ -28,6 +28,14 @@ if (compiled.includes("name its cost")) { pass = false; notes.push("constraint l
 // the constraint node must still be addressable (for later falsify)
 if (!C.resolveNode(wallChild.id)) { pass = false; notes.push("constraint node no longer addressable"); }
 
+// Phase 4 — constraint-mode toggle + injected directive
+C.setConstraintMode(true);
+if (C.getConstraintMode() !== true) { pass = false; notes.push("setConstraintMode(true) did not persist"); }
+const dir = C.constraintDirective();
+if (!/INVIOLATES/.test(dir) || !dir.includes("name its cost")) { pass = false; notes.push("constraintDirective missing block or wording"); }
+C.setConstraintMode(false);
+if (C.getConstraintMode() !== false) { pass = false; notes.push("setConstraintMode(false) did not persist"); }
+
 console.log("constraints:", cs.map(c => `${c.role}:${c.id}`).join("  "));
 console.log("\n--- serialized block ---\n" + block);
 console.log("\n--- compiled document (constraint excluded) ---\n" + compiled);
