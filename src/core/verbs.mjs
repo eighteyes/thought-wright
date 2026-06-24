@@ -42,6 +42,8 @@ export const VERBS = [
   // render-side — operates on a compiled subtree: smooths ONLY the seams between the user's own fragments, never rewrites them
   { name: "stitch",    mnemonic: "stc",             arity: "nary",  proven: false, desc: "write only the transitions between ordered fragments — connective tissue, never a rewrite" },
   { name: "title",     mnemonic: "ttl",             arity: "any",   proven: false, desc: "name each chunk of a document with one short title — for print-outline (doc→outline)" },
+  // constraint layer — the validator. inputs[0]=document, inputs[1]=constraint block; findings land as results[] (one disposable bench node each).
+  { name: "audit",     mnemonic: "aud",             arity: "nary",  proven: false, desc: "judge a document against the active constraints — one finding per violation (passage · constraint · why)" },
 ];
 export const verbByToken = t =>
   VERBS.find(v => v.name === t || v.mnemonic === t || v.key === t) || null;
@@ -253,6 +255,25 @@ Return ONLY valid JSON:
 {"short":"<the inverted claim, stated as a claim>","sections":[{"label":"Inversion","content":"<the opposite, argued seriously>"},{"label":"What survives","content":"<what holds true regardless of which way the claim runs>"}],"suggest":${SUGGEST_SCHEMA}}`;
   }
 
+  if (verb === "audit") {
+    const document = inputs[0] || "";
+    const constraints = inputs[1] || "";
+    return `You are the validator inside a thinking instrument. Judge the DOCUMENT against the CONSTRAINT SET the user declared. For EACH place the document violates a constraint, emit one finding: the offending passage, which constraint, and why. Report ONLY genuine violations of the constraints given — never stylistic notes outside the set. If nothing violates, return an empty results array.
+
+>>> CONSTRAINTS >>>
+${constraints}
+<<< CONSTRAINTS <<<
+
+>>> DOCUMENT >>>
+${document}
+<<< DOCUMENT <<<
+
+Do NOT use double-quote characters inside any JSON string value (paraphrase the passage, or use single quotes) — unescaped quotes break parsing.
+
+Return ONLY valid JSON:
+{"short":"<the sharpest single thing the document gets wrong vs the constraints, as a claim — or 'no violations' if clean>","results":["<finding: [which constraint] offending passage — why it violates>"],"suggest":${SUGGEST_SCHEMA}}`;
+  }
+
   // generic fallback
   const desc = VERBS.find(v => v.name === verb)?.desc || verb;
   return `You are an operator inside a thinking instrument. Apply the "${verb}" operation (${desc}) ${inputs.length > 1 ? "across these branches" : "to the thought below"}. Be concrete and specific, never generic.
@@ -308,6 +329,7 @@ function mockStructure(verb, inputs) {
   if (verb === "adjudicate" || verb === "synthesize" || verb === "merge") return { short: `MOCK crux: ${gist}`, sections: [{ label: "The crux", content: `MOCK crux — ${gist}` }, { label: "Reconciliation", content: `MOCK reconciliation — ${gist}` }], results: [], suggest: [{ verb: "fork", why: "mock" }] };
   if (INQUIRY[verb]) { const nx = nextInquiry(verb); return { short: `MOCK ${verb}: ${gist}`, sections: [], results: [`MOCK question 1 — ${gist}?`, `MOCK question 2 — ${gist}?`], suggest: nx.length ? nx.map(([v, line]) => ({ verb: v, why: `mock ${line}` })) : [{ verb: "clarify", why: "mock" }] }; }
   if (verb === "elaborate") return { short: `MOCK elaborate: ${gist}`, sections: [{ label: "elaboration", content: `MOCK fuller detail — ${gist} — expanded into a paragraph of grounded specifics.` }], results: [], suggest: [{ verb: "distill", why: "mock" }] };
+  if (verb === "audit") return { short: `MOCK audit: ${gist}`, sections: [], results: [`MOCK finding 1 — [anti-shape] ${gist}`, `MOCK finding 2 — [inviolate] ${gist}`], suggest: [{ verb: "falsify", why: "mock" }] };
   return { short: `MOCK ${verb}: ${gist}`, sections: [{ label: "Core", content: `MOCK core — ${gist}` }], results: [], suggest: [{ verb: "fork", why: "mock" }] };
 }
 
