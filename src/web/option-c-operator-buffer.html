@@ -508,6 +508,10 @@ body {
 
 /* ── CodeMirror overrides ── */
 #docEditor { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+/* ── constraint rail: display-only HUD beneath the doc (inviolate #3: no verb fires from here) ── */
+.constraint-rail { flex: 0 0 auto; max-height: 80px; overflow-y: auto; padding: 5px 9px; border-top: 1px solid #1a1f30;
+  background: #0a0a12; font-size: 10px; color: #46506a; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.constraint-rail .cz { white-space: nowrap; color: #7a86a8; }
 .CodeMirror {
   flex: 1;
   height: 100%;
@@ -570,6 +574,7 @@ body {
     </div>
     <div class="flash" id="flashDoc"></div>
     <div id="docEditor"></div>
+    <div id="constraintRail" class="constraint-rail"></div>
   </div>
 </div>
 
@@ -676,6 +681,7 @@ let focusIdx  = 0;
 let marks     = new Set();
 let hoistRoot = null;
 let activePan = 'bench'; // 'bench' | 'doc'
+let constraints = [];   // constraint layer (RAM): [{ id, role:'inviolate'|'anti-shape', wording }] — promoted via g/G, shown in the rail, injected into audit
 let collapsed = new Set(); // node ids whose subtree is folded in the outline (, collapse · . expand)
 let libFilter = null;    // active AUGMENT library section filter (section key) — 1-9 sets, 0/repeat clears
 let tagFilter = null;    // active tag-collect filter (string) — bench shows only nodes carrying this tag
@@ -1565,6 +1571,58 @@ function renderHelpVerbs() {
 }
 
 // ── keyboard ──
+// ── constraint layer (web): promote a node to a wall (g/G), render the rail, audit the doc against it (A) ──
+function serializeConstraintsWeb() {
+  return constraints.map((c, i) => `[CONSTRAINT ${i + 1} — ${c.role}]\n${c.wording}`).join('\n\n');
+}
+function renderConstraintRail() {
+  const rail = document.getElementById('constraintRail');
+  if (!rail) return;
+  rail.textContent = '';
+  if (!constraints.length) { rail.textContent = 'constraints: none — g inviolate · G anti-shape · A audit doc'; return; }
+  constraints.forEach(c => {
+    const s = document.createElement('span');
+    s.className = 'cz';
+    s.textContent = (c.role === 'inviolate' ? '◆ ' : '▮ ') + (c.wording || '').replace(/\s+/g, ' ').slice(0, 64);
+    rail.appendChild(s);
+  });
+}
+function promoteConstraintWeb(role) {
+  const n = visibleNodes()[focusIdx]?.node;
+  if (!n) { flash('g/G: focus a node to promote it to a constraint'); return; }
+  const existing = constraints.findIndex(c => c.id === n.id);
+  if (existing >= 0) { constraints.splice(existing, 1); n.constraint = null; flash(`unconstrained ${n.label.slice(0, 24)}`); }
+  else { constraints.push({ id: n.id, role, wording: (n.label || '').trim() }); n.constraint = role; flash(`${role} ← ${n.label.slice(0, 24)}`); }
+  renderConstraintRail(); renderBench();
+}
+async function runAuditWeb() {
+  if (!constraints.length) { flash('audit: no constraints — g/G to promote nodes first'); return; }
+  const docText = (docEditor && docEditor.getValue().trim()) ? docEditor.getValue() : '';
+  if (!docText.trim()) { flash('audit: the document is empty — compile or write to it first'); return; }
+  const pendingId = 'eph-' + Math.random().toString(36).slice(2, 7);
+  insertAsFirstChild(null, { id: pendingId, label: '[audit] …', kind: 'audit', status: 'pending', parent: null, body: '' });
+  ensurePendingTicker(); renderBench();
+  try {
+    const res = await fetch('/structure', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ verb: 'audit', inputs: [docText, serializeConstraintsWeb()] }) });
+    const data = await res.json();
+    const findings = Array.isArray(data.results) ? data.results : [];
+    const made = findings.map(label => ({ id: 'eph-' + Math.random().toString(36).slice(2, 7), label: String(label), kind: 'audit', status: 'ephemeral', parent: null, body: '' }));
+    const p = NODES.find(n => n.id === pendingId); const pi = p ? NODES.indexOf(p) : -1;
+    if (pi >= 0) {
+      if (made.length) NODES.splice(pi, 1, ...made);
+      else { p.status = 'ephemeral'; p.label = data.short || '[audit] no violations'; }
+    } else NODES.push(...made);
+    flash(`audit → ${findings.length} finding${findings.length === 1 ? '' : 's'}`);
+  } catch (err) {
+    const p = NODES.find(n => n.id === pendingId);
+    if (p) { p.status = 'ephemeral'; p.label = '[audit] error'; p.body = String(err.message || err); }
+    flash('audit failed: ' + (err.message || err));
+  }
+  renderBench(); renderDetail();
+}
+renderConstraintRail();
+
 document.addEventListener('keydown', e => {
   // when CM editor has focus, intercept bench-return keys; let everything else go to CM
   // when the doc editor has focus, all doc keys (incl. Tab/Esc/Cmd-Enter) are handled by CodeMirror's
@@ -2000,6 +2058,12 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     explodeList(vis[focusIdx]?.node);
   }
+
+  // constraint layer — promote focused bench node to a wall (g inviolate · G anti-shape; re-press to toggle off)
+  else if (e.key === 'g' && activePan === 'bench') { e.preventDefault(); promoteConstraintWeb('inviolate'); }
+  else if (e.key === 'G' && activePan === 'bench') { e.preventDefault(); promoteConstraintWeb('anti-shape'); }
+  // audit the document against the active constraints — findings land as bench nodes
+  else if (e.key === 'A' && activePan === 'bench') { e.preventDefault(); runAuditWeb(); }
 
   else if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
   else if (e.key === 'Z' && e.shiftKey)  { e.preventDefault(); redo(); return; }

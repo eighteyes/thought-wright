@@ -24,11 +24,12 @@ responsibilities:
 - [x] 2.5 verify-promote.mjs — PASS (constraint drops out of compile, stays addressable)
 - [x] 2.6 commit — incl. real CLI audit (1 finding, both constraints)
 
-## Phase 3 — web: promote · HUD · audit-lands-nodes · browser
-- [ ] 3.1 g→i/s promote gesture + bench glyph
-- [ ] 3.2 constraintRail HUD beneath docEditor (display-only, third pane-stop)
-- [ ] 3.3 audit on doc → findings land as nodes
-- [ ] 3.4 HUMAN_REVIEW + commit
+## Phase 3 — web: promote · HUD · audit-lands-nodes · browser ✓ 2026-06-23
+- [x] 3.1 promote gesture: `g`=inviolate · `G`=anti-shape (capital convention, like p/P); toggles off
+- [x] 3.2 constraintRail HUD beneath docEditor (display-only; no verb fires from it)
+- [x] 3.3 audit on doc (`A`) → findings land as bench nodes (reuses results-landing path)
+- [x] 3.4 HUMAN_REVIEW + commit — VERIFIED via real-Chrome harness (verify-constraint-web.cjs, PASS, 0 JS errors)
+- [~] deferred: per-node glyph on the bench; third-pane HUD navigation (rail is always-on, not focus-cycled)
 
 ## Phase 4 — constraint-mode toggle · web + CLI
 - [ ] 4.1 toggle injects constraints into every augment op

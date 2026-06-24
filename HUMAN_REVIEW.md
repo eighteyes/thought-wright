@@ -4,6 +4,44 @@ Human-run review steps (not automated). Each command is standalone.
 
 ---
 
+## Constraint Layer (audit · promote · web HUD)
+
+Completed: 2026-06-23 · Session: brainstorm→explore-latent/constraint-layer · Branch: `constraint-layer`
+Scope: the validated core (`audit` door verb) + CLI (`wk constrain/constraints/audit`, owned-file persistence) + web (promote `g`/`G`, the display-only constraint rail, audit `A`). Constraint-mode toggle, falsify, and generate are planned (Phases 4–5, [.ai/plan/constraint-layer/plan.md](.ai/plan/constraint-layer/plan.md)) and NOT yet built. Web constraint state is RAM-only (same as the graph-doc layer).
+
+### Headless verification already passed (for reference)
+Core (real model): drop a constraint → its findings disappear (run-1=3, run-2=2).
+```
+cd /Users/god/projects/ai-jank/thought-wright/src && env -u ANTHROPIC_API_KEY /opt/homebrew/bin/node ../.ai/tmp/verify-audit.mjs
+```
+CLI persistence (no model): a promoted node drops out of compile but stays addressable.
+```
+/opt/homebrew/bin/node /Users/god/projects/ai-jank/thought-wright/.ai/tmp/verify-promote.mjs
+```
+Web (real Chrome keystrokes, WK_MOCK) — PASS, 0 JS errors: `g` promotes (rail glyph + state), `A` lands findings.
+```
+cd /Users/god/projects/ai-jank/thought-wright/src && WK_MOCK=1 PORT=3942 /opt/homebrew/bin/node server.mjs &
+```
+```
+PORT=3942 /opt/homebrew/bin/node /Users/god/projects/ai-jank/thought-wright/.ai/tmp/verify-constraint-web.cjs
+```
+
+### Human interactive checklist (real model)
+Pre-work — run the prototype with funded auth:
+```
+cd /Users/god/projects/ai-jank/thought-wright/src && env -u ANTHROPIC_API_KEY node server.mjs
+```
+```
+open http://localhost:3334
+```
+- [ ] On the bench, focus a node and press `g` — the rail beneath the document shows `◆ <node text>`; press `g` again to toggle it off.
+- [ ] Press `G` on another node — the rail shows `▮ <node text>` (anti-shape).
+- [ ] Put a few sentences with absolutes ("always", "the best", "costs nothing") into the DOCUMENT pane, return to the bench, press `A` — findings land as ephemeral `◇` nodes you can promote/discard.
+- [ ] Confirm the rail launches NO verb (display only).
+- [ ] CLI parity: `wk constrain <id> --inviolate`, `wk constraints`, `wk audit <id>`.
+
+---
+
 ## Graph↔Document Layer (S1–S5)
 
 Completed: 2026-06-23 · Session: explore-latent/projection-grammar · Branch: `graph-doc-layer` (worktree)
