@@ -39,6 +39,7 @@ open http://localhost:3334
 - [ ] Put a few sentences with absolutes ("always", "the best", "costs nothing") into the DOCUMENT pane, return to the bench, press `A` — findings land as ephemeral `◇` nodes you can promote/discard.
 - [ ] Confirm the rail launches NO verb (display only).
 - [ ] CLI parity: `wk constrain <id> --inviolate`, `wk constraints`, `wk audit <id>`.
+- [ ] CLI loop: `wk mode on` (then any verb runs within the walls) · `wk reword <id> "..."` · `wk falsify <id>` (drops it, scar kept) · `wk generate "a seed"` (operand-less; within constraints when mode is on).
 
 ---
 
