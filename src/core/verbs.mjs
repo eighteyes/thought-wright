@@ -44,6 +44,8 @@ export const VERBS = [
   { name: "title",     mnemonic: "ttl",             arity: "any",   proven: false, desc: "name each chunk of a document with one short title — for print-outline (doc→outline)" },
   // constraint layer — the validator. inputs[0]=document, inputs[1]=constraint block; findings land as results[] (one disposable bench node each).
   { name: "audit",     mnemonic: "aud",             arity: "nary",  proven: false, desc: "judge a document against the active constraints — one finding per violation (passage · constraint · why)" },
+  // generate — operand-less generative category; conditioned by constraint-mode (constraints arrive via steer). inputs[0] = optional seed.
+  { name: "generate",  mnemonic: "gen",             arity: "none",  proven: false, desc: "produce new material — operand-less, conditioned by constraint-mode (the guardrail)" },
 ];
 export const verbByToken = t =>
   VERBS.find(v => v.name === t || v.mnemonic === t || v.key === t) || null;
@@ -274,6 +276,16 @@ Return ONLY valid JSON:
 {"short":"<the sharpest single thing the document gets wrong vs the constraints, as a claim — or 'no violations' if clean>","results":["<finding: [which constraint] offending passage — why it violates>"],"suggest":${SUGGEST_SCHEMA}}`;
   }
 
+  if (verb === "generate") {
+    const seed = inputs[0] || "";
+    return `You are an operator inside a thinking instrument. Generate 2-3 fresh fragments of thinking-material that open new ground${seed ? " on the seed below" : " (a STEER instruction below may direct or constrain you)"}. Raw material for thinking, not prose to keep — each a tight, concrete, genuinely new angle, never a synonym of another.
+${seed ? `\n>>> SEED >>>\n${seed}\n<<< SEED <<<\n` : ""}
+${NEXT_MOVES}
+
+Return ONLY valid JSON:
+{"short":"<the ground these fragments open, stated as a claim>","results":["<fragment 1>","<fragment 2>","<fragment 3 — optional>"],"suggest":${SUGGEST_SCHEMA}}`;
+  }
+
   // generic fallback
   const desc = VERBS.find(v => v.name === verb)?.desc || verb;
   return `You are an operator inside a thinking instrument. Apply the "${verb}" operation (${desc}) ${inputs.length > 1 ? "across these branches" : "to the thought below"}. Be concrete and specific, never generic.
@@ -330,6 +342,7 @@ function mockStructure(verb, inputs) {
   if (INQUIRY[verb]) { const nx = nextInquiry(verb); return { short: `MOCK ${verb}: ${gist}`, sections: [], results: [`MOCK question 1 — ${gist}?`, `MOCK question 2 — ${gist}?`], suggest: nx.length ? nx.map(([v, line]) => ({ verb: v, why: `mock ${line}` })) : [{ verb: "clarify", why: "mock" }] }; }
   if (verb === "elaborate") return { short: `MOCK elaborate: ${gist}`, sections: [{ label: "elaboration", content: `MOCK fuller detail — ${gist} — expanded into a paragraph of grounded specifics.` }], results: [], suggest: [{ verb: "distill", why: "mock" }] };
   if (verb === "audit") return { short: `MOCK audit: ${gist}`, sections: [], results: [`MOCK finding 1 — [anti-shape] ${gist}`, `MOCK finding 2 — [inviolate] ${gist}`], suggest: [{ verb: "falsify", why: "mock" }] };
+  if (verb === "generate") return { short: `MOCK generate: ${gist}`, sections: [], results: [`MOCK fragment 1 — ${gist}`, `MOCK fragment 2 — ${gist}`], suggest: [{ verb: "fork", why: "mock" }] };
   return { short: `MOCK ${verb}: ${gist}`, sections: [{ label: "Core", content: `MOCK core — ${gist}` }], results: [], suggest: [{ verb: "fork", why: "mock" }] };
 }
 

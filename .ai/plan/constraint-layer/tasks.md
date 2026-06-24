@@ -35,7 +35,8 @@ responsibilities:
 - [x] 4.1 toggle injects constraints into every augment op via the steer channel (NO door change — steer already plumbs to the prompt). Web: `` ` `` key + rail ◉within/○off. CLI: `wk mode on|off` persisted in .wk/.
 - [x] 4.2 verify — CLI: directive carries the block (PASS). Web: backtick → rail "within" + directive carries INVIOLATES (real Chrome, PASS). (Real-model A/B left to HUMAN_REVIEW eyeball.)
 
-## Phase 5 — falsify + generate
-- [ ] 5.1 falsify (explicit strike: reword/kill constraint)
-- [ ] 5.2 generate (operand-less, on Space, constraint-conditioned)
-- [ ] 5.3 verify + commit
+## Phase 5 — falsify + generate ✓ 2026-06-24 (door + CLI)
+- [x] 5.1 falsify (status→falsified, drops from active, scar kept, addressable) + reword (keep role, change wording) — explicit strikes, CLI `wk falsify`/`wk reword`
+- [x] 5.2 generate — door schema (operand-less, arity:none) + `wk generate ["seed"]`; constraint-mode injects the walls via steer
+- [x] 5.3 verify — falsify/reword (PASS), generate mock + real (PASS: bare + seeded-within-constraints)
+- [~] deferred to follow-up: web falsify (web constraints are RAM-only; falsify lives on the persisted CLI side) + web generate (operand-less on Space needs palette work)

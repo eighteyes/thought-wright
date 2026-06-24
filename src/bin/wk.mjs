@@ -94,6 +94,9 @@ const HELP = `wk — the Workshop as a verb over thought-as-files  (corpus: ${C.
              wk constraints                       list the active inviolates / anti-shapes
              wk audit [<id>]                       judge a doc (subtree, or active doc) vs the constraints → findings on the bench
              wk mode [on|off]                     constraint-mode: every augment op runs WITHIN the constraints (guardrail)
+             wk falsify <id>                      the bench overrules a constraint — drop it (scar kept)
+             wk reword <id> "..."                 the wording was wrong — keep the role, change the text
+             wk generate ["seed"]                 produce new material (operand-less; within constraints when mode is on)
   compose:   wk mark <id> · wk marks · wk clear        (@ = the marked set as operand)
   bench:     wk bench                all ephemeral nodes in current space
              wk inbox [<id>]         ephemerals for a specific node (its queue)
@@ -247,6 +250,31 @@ try {
       if (sub === "on" || sub === "off") C.setConstraintMode(sub === "on");
       else if (sub === "toggle" || !sub) C.setConstraintMode(!C.getConstraintMode());
       console.log(`constraint-mode: ${C.getConstraintMode() ? "ON — every augment op runs within the constraints" : "off"}`);
+      break;
+    }
+    case "falsify": {
+      if (!rest[0]) { die("falsify: provide a constraint id  (wk falsify <id>)"); break; }
+      const n = C.falsifyConstraint(C.readNode(rest[0]).id);
+      console.log(`falsified ${n.id} — no longer an active constraint (scar kept; the bench overruled the shape)`);
+      break;
+    }
+    case "reword": {
+      const id = rest[0]; const text = rest.slice(1).join(" ").trim();
+      if (!id || !text) { die("reword: provide a constraint id and new wording  (wk reword <id> \"...\")"); break; }
+      const n = C.rewordConstraint(C.readNode(id).id, text);
+      console.log(`reworded ${n.id} — ${digest(n.label)}`);
+      break;
+    }
+    case "generate": {
+      // operand-less generation; constraint-mode injects the walls via steer (the guardrail)
+      const seed = rest.join(" ").trim();
+      const within = C.getConstraintMode() ? C.constraintDirective() : "";
+      process.stderr.write(`generate … (operand-less${seed ? ", seeded" : ""}${within ? ", within constraints" : ""}, real model)\n`);
+      const j = await structure("generate", [seed], false, [], within);
+      const made = (j.results || []).map(label => C.writeEphemeral({ label, parents: [], kind: "generate", schema: "generate" }));
+      console.log(`generate → ${made.length} fragment${made.length === 1 ? "" : "s"} (bench):`);
+      made.forEach(n => console.log(`  ${n.id}  ${digest(n.label)}`));
+      console.log(`  (wk promote <id> · wk bench)`);
       break;
     }
     case "audit": {

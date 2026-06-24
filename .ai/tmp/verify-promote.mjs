@@ -36,6 +36,15 @@ if (!/INVIOLATES/.test(dir) || !dir.includes("name its cost")) { pass = false; n
 C.setConstraintMode(false);
 if (C.getConstraintMode() !== false) { pass = false; notes.push("setConstraintMode(false) did not persist"); }
 
+// Phase 5 — falsify (explicit strike: drop the constraint, keep the scar) + reword (keep role, change wording)
+C.falsifyConstraint(wallChild.id);
+if (C.listConstraints().some(c => c.id === wallChild.id)) { pass = false; notes.push("falsified constraint still in active set"); }
+if (!C.resolveNode(wallChild.id)) { pass = false; notes.push("falsified constraint no longer addressable (scar lost)"); }
+if (C.readNode(wallChild.id).status !== "falsified") { pass = false; notes.push("falsify did not set status=falsified"); }
+C.rewordConstraint(anti.id, "No absolute claims without evidence.");
+if (C.readNode(anti.id).label !== "No absolute claims without evidence.") { pass = false; notes.push("reword did not change wording"); }
+if (!C.listConstraints().some(c => c.id === anti.id)) { pass = false; notes.push("reworded constraint dropped from the active set"); }
+
 console.log("constraints:", cs.map(c => `${c.role}:${c.id}`).join("  "));
 console.log("\n--- serialized block ---\n" + block);
 console.log("\n--- compiled document (constraint excluded) ---\n" + compiled);

@@ -302,3 +302,15 @@ export const setConstraintMode = on => { writeFileSync(constraintModeFile(), on 
 export function constraintDirective(block = serializeConstraints()) {
   return block ? `Honor the user's declared constraints in your output — these INVIOLATES must hold and ANTI-SHAPES must be avoided:\n${block}` : "";
 }
+// falsify: the bench overrules a constraint — an EXPLICIT human strike (never inferred, #1). status→falsified drops it
+// from the active set but keeps the scar (still addressable). reword: the wording was wrong; keep the role, change the body.
+export function falsifyConstraint(id) {
+  const n = readNode(id);
+  if (!CONSTRAINT_ROLES.has(n.status)) throw new Error(`${n.id} is not an active constraint`);
+  n.status = "falsified"; return persist(n);
+}
+export function rewordConstraint(id, text) {
+  const n = readNode(id);
+  if (!CONSTRAINT_ROLES.has(n.status)) throw new Error(`${n.id} is not an active constraint`);
+  n.label = (text || "").trim(); return persist(n);
+}
