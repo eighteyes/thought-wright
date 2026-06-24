@@ -89,6 +89,9 @@ const HELP = `wk — the Workshop as a verb over thought-as-files  (corpus: ${C.
   view:      wk focus [id]           set/show current focus
              wk hoist <id>           push subtree view (ls shows only descendants)
              wk up                   pop hoist back
+  constrain: wk constrain <id> --inviolate|--anti   promote a node to a wall (shape on the document)
+             wk constraints                       list the active inviolates / anti-shapes
+             wk audit [<id>]                       judge a doc (subtree, or active doc) vs the constraints → findings on the bench
   compose:   wk mark <id> · wk marks · wk clear        (@ = the marked set as operand)
   bench:     wk bench                all ephemeral nodes in current space
              wk inbox [<id>]         ephemerals for a specific node (its queue)
@@ -219,6 +222,41 @@ try {
       const e = C.readEphemeral(rest[0]);
       if (e) { C.discardEphemeral(rest[0]); console.log(`evaporated ${e.id} (ephemeral — no trace)`); break; }
       const n = C.discard(rest[0]); console.log(`trashed ${n.id} (recoverable in ${C.metaDir()}/trash)`); break;
+    }
+
+    // ---- constraint layer ----
+    case "constrain": {
+      const id = rest.find(a => !a.startsWith("--"));
+      if (!id) { die("constrain: provide node id  (wk constrain <id> --inviolate|--anti)"); break; }
+      const role = (rest.includes("--anti") || rest.includes("--anti-shape")) ? "anti-shape" : "inviolate";
+      const n = C.promoteConstraint(C.readNode(id).id, role);
+      console.log(`constrained ${n.id} → ${role}  (wk constraints)`);
+      break;
+    }
+    case "constraints": {
+      const cs = C.listConstraints();
+      if (!cs.length) { console.log("(no constraints — wk constrain <id> --inviolate|--anti)"); break; }
+      cs.forEach(c => console.log(`${c.role === "inviolate" ? "◆" : "▮"} ${c.id.padEnd(22)} ${c.role.padEnd(11)} ${digest(c.wording)}`));
+      break;
+    }
+    case "audit": {
+      // judge a document (compiled subtree, or active doc) against the active constraints; findings land on the bench.
+      const id = rest.find(a => !a.startsWith("--"));
+      let docText;
+      if (id) docText = C.compileSubtree(C.readNode(id).id, { all: false }).markdown;
+      else { const d = C.getActiveDoc(); if (!d) { die("audit: provide a node id or set an active document"); break; } docText = C.readNode(d).label; }
+      const cons = C.serializeConstraints();
+      if (!cons.trim()) { die("audit: no constraints yet — wk constrain <id> --inviolate|--anti first"); break; }
+      process.stderr.write(`audit … (document vs ${C.listConstraints().length} constraints, real model)\n`);
+      const j = await structure("audit", [docText, cons]);
+      const findings = j.results || [];
+      const parents = id ? [C.readNode(id).id] : [];
+      const made = findings.map(label => C.writeEphemeral({ label, parents, kind: "audit", schema: "audit" }));
+      console.log(`audit → ${made.length} finding${made.length === 1 ? "" : "s"} (bench):`);
+      made.forEach(n => console.log(`  ${n.id}  ${digest(n.label)}`));
+      if (!made.length) console.log(`  (no violations — ${j.short || "clean"})`);
+      console.log(`  (wk bench · wk rm <id> to dispose)`);
+      break;
     }
 
     // ---- compose ----

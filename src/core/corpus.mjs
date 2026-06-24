@@ -277,3 +277,20 @@ const marksFile = () => join(globalMetaDir(), "marks.json");
 export const marks     = () => { try { return JSON.parse(readFileSync(marksFile(), "utf8")); } catch { return []; } };
 export function mark(id)    { const n = readNode(id); ensureDir(globalMetaDir()); const s = new Set(marks()); s.has(n.id) ? s.delete(n.id) : s.add(n.id); writeFileSync(marksFile(), JSON.stringify([...s])); return [...s]; }
 export function clearMarks(){ ensureDir(globalMetaDir()); writeFileSync(marksFile(), "[]"); }
+
+// ---- constraint layer (promote a node to a wall; status carries the role, the body IS the wording) ----
+// A constraint is a committed node whose status is its role (inviolate|anti-shape). It stays addressable
+// (resolveNode finds it for falsify) but drops out of compileSubtree (keep = committed) — so a wall never
+// pollutes the document it governs. promote is the seeds-register prediction: strike-to-a-status.
+const CONSTRAINT_ROLES = new Set(["inviolate", "anti-shape"]);
+export const isConstraintRole = r => CONSTRAINT_ROLES.has(r);
+export function promoteConstraint(id, role) {
+  if (!CONSTRAINT_ROLES.has(role)) throw new Error(`role must be inviolate|anti-shape (got: ${role})`);
+  const n = readNode(id); n.status = role; return persist(n);
+}
+export const listConstraints = () =>
+  allNodes().filter(n => CONSTRAINT_ROLES.has(n.status)).map(n => ({ id: n.id, role: n.status, wording: (n.label || "").trim() }));
+// serialize the active constraints into the block the door's `audit` (and constraint-mode) expects as inputs[1].
+export function serializeConstraints(list = listConstraints()) {
+  return list.map((c, i) => `[CONSTRAINT ${i + 1} — ${c.role}]\n${c.wording}`).join("\n\n");
+}
