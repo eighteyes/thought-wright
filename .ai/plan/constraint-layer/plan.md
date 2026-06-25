@@ -1,4 +1,5 @@
-# Constraint Layer Implementation Plan
+# Shape Layer Implementation Plan
+*(formerly "Constraint Layer" — renamed 2026-06-25; the `constraint`/`constrain` mechanism terms stay)*
 
 > **For agentic workers:** implement task-by-task. Steps use checkbox (`- [ ]`) syntax. This repo verifies with **headless scripts + HUMAN_REVIEW.md**, not a unit-test framework — follow that idiom (see context.md). Run all model calls with `ANTHROPIC_API_KEY` unset and `/opt/homebrew/bin/node`.
 

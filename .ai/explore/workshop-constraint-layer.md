@@ -9,9 +9,10 @@ responsibilities:
   - Capture the `pin` side-project (manual context, slotted after constraints in outline order)
 -->
 
-# The Workshop — Constraint Layer
+# The Workshop — Shape Layer
 
-> *Status: shaped, not built — 2026-06-23*
+> *Named the **Shape Layer** (2026-06-25) — the layer that holds the shape (inviolates/anti-shapes) on the document and lets the bench test it. The mechanism keeps the `constraint`/`constrain` terms.*
+> *Status: built (Phases 1–5) — 2026-06-23 shaped · 2026-06-24/25 built*
 > *Sibling to [workshop-intent-shape.md](file:///Users/god/projects/ai-jank/thought-wright/.ai/intent-shape/workshop-intent-shape.md) and [workshop-seeds.md](file:///Users/god/projects/ai-jank/thought-wright/.ai/intent-shape/workshop-seeds.md). Seeds from this capture are routed to the seed packet, not planted (harvest rule: earned by build + recurrence).*
 
 ## Diagnosis

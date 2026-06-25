@@ -4,7 +4,7 @@ Human-run review steps (not automated). Each command is standalone.
 
 ---
 
-## Constraint Layer (audit · promote · web HUD)
+## Shape Layer (audit · promote · web HUD)  — formerly "Constraint Layer"
 
 Completed: 2026-06-23 · Session: brainstorm→explore-latent/constraint-layer · Branch: `constraint-layer`
 Scope: the validated core (`audit` door verb) + CLI (`wk constrain/constraints/audit`, owned-file persistence) + web (promote `g`/`G`, the display-only constraint rail, audit `A`). Constraint-mode toggle, falsify, and generate are planned (Phases 4–5, [.ai/plan/constraint-layer/plan.md](.ai/plan/constraint-layer/plan.md)) and NOT yet built. Web constraint state is RAM-only (same as the graph-doc layer).
