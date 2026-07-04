@@ -74,3 +74,23 @@ explodeList sections-aware	src/web/option-c-operator-buffer.html:1409	a proposal
 - **doc ⇄ bench loop (PARTIAL — one seam missing)** → harvest (doc→bench) → AUGMENT → insert/insertRef (bench→doc). Harvest and AUGMENT are working; the writeback is one-way (insertRef only places, web doc is a disconnected fixture). Cheapest unlock in the codebase but NOT yet a closed loop.
 - **prediction-led operation (CHEAP)** → predict/moves → AUGMENT palette (paletteOrder seeds predicted verbs first) → execVerb. The bridge offers, the palette surfaces, the human strikes. Built end-to-end.
 - **harvest-signal feedback (CHEAP, latent)** → recordUsage(fire) + reportUsage(kept/discarded) → usageTally. The measurement substrate for the harvest rule is built and recording; nothing yet reads the tally to drive promotion (by design — promotion is a human decision).
+
+## Re-walk 2026-07-04 — boards-for-explore-latent frontier (append)
+
+New seeds built this session (the shape-board skill):
+
+  seed                where (file:line)                signature (in → out)                                     composes-with           found-on                     verdict
+  serve engine        skills/shape-board/serve.mjs:19-60  reads payload → injects into any board.html → GET / serves → POST /submit → stdout JSON → exit 0  ANY board.html render  boards-for-explore-latent  proven (GENERIC — payload-shape-blind)
+  board render        skills/shape-board/board.html      keyboard disposition (1-5 toggle / s skip / c custom / e escalate / ↑↓ / ⏎) → {dispositions[], escalated[]}  serve engine  boards-for-explore-latent  proven (Q&A-shaped; render is caller-specific)
+
+Compose-ready cluster (NEW):
+- **Generic keyboard-disposition surface (CHEAP — engine is free)** → serve.mjs (GENERIC) + any board.html.
+  The serve→block→return flow is payload-shape-BLIND (`JSON.stringify(payload)` into an inert sentinel; /submit
+  echoes `{dispositions,escalated}` to stdout as-is). A path-board reuses serve.mjs with ZERO changes; only the
+  render loop + keybindings are caller-specific. This is the cheapest path for ANY new HITL board.
+
+Reuse seams answered by the walk (load-bearing for this frontier):
+1. serve.mjs GENERIC — reuse unchanged; the /submit `{dispositions,escalated}` contract is the only seam.
+2. board.html render must be REWRITTEN for paths (current loop assumes q/choices Q&A schema). Cost = render + keyboard only.
+3. board→Workshop escalation seam does NOT exist (○) — canvas has no "receive escalate" hook. Bridge = agent-manual OR a NEW server-side `/escalate` endpoint (fires a verb, returns result; no UI loop). **THE REAL GAP.**
+4. corpus can persist narrowed paths via explicit writeProposal() only — no auto-bridge from explore-latent (○).
