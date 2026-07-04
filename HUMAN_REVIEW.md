@@ -4,6 +4,32 @@ Human-run review steps (not automated). Each command is standalone.
 
 ---
 
+## shape-board skill (Q&A board for the shape-interrogation loop)
+
+Completed: 2026-07-03 · Session: 30a9a706-526c-46d5-95d1-76736a1b546b · Branch: `main` (uncommitted)
+Scope: a proto-buddy-style skill Patches@ai invokes to serve ONE round of a keyboard-driven multiple-choice board over an intent-shape doc, blocking until the human disposes of every card, returning `{dispositions, invalidated, escalated}` as JSON. Static board + escalate hook. Files: `skills/shape-board/{SKILL.md, serve.mjs, board.html}`.
+
+### Headless round-trip already passed (for reference)
+Serve → POST /submit → clean JSON on stdout → exit 0; injected PAYLOAD parses as valid JSON.
+```
+WK_BOARD_NO_OPEN=1 /opt/homebrew/bin/node /Users/god/projects/ai-jank/thought-wright/skills/shape-board/serve.mjs /private/tmp/claude-501/-Users-god-projects-ai-jank-thought-wright/30a9a706-526c-46d5-95d1-76736a1b546b/scratchpad/sb-payload.json
+```
+
+### Human interactive checklist
+Serve the sample board (opens your browser on :3335):
+```
+/opt/homebrew/bin/node /Users/god/projects/ai-jank/thought-wright/skills/shape-board/serve.mjs /private/tmp/claude-501/-Users-god-projects-ai-jank-thought-wright/30a9a706-526c-46d5-95d1-76736a1b546b/scratchpad/sb-payload.json
+```
+- [ ] Left column shows the shape doc read-only; right column shows 2 question cards.
+- [ ] `1` on the focused card picks choice 1 ("✓ picked 1"); pressing `2` ADDS it (multi-select → "✓ picked 1, 2"); pressing `1` again toggles it off.
+- [ ] The `⚓ inviolate:2` anchor label shows on each card (display-only — no greying, no cross-card behavior).
+- [ ] `s` skips, `c` prompts for custom text, `e` marks "▸ escalated", `↑`/`↓` move the focus ring.
+- [ ] `⏎` submits; the tab shows "Submitted"; the terminal prints `{dispositions, escalated}` and exits.
+
+> Note: `node` is shadowed by a broken nvm shell function in some shells — use the absolute `/opt/homebrew/bin/node` if `node` loops on `_load_nvm`.
+
+---
+
 ## Shape Layer (audit · promote · web HUD)  — formerly "Constraint Layer"
 
 Completed: 2026-06-23 · Session: brainstorm→explore-latent/constraint-layer · Branch: `constraint-layer`

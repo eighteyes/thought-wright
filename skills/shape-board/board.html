@@ -1,0 +1,164 @@
+<!--
+  board.html
+  shape-board round view — keyboard-driven Q&A board over a shape doc.
+  Responsibilities:
+    - render the shape doc (read-only) beside a column of question cards
+    - drive disposition entirely by keyboard: 1-5 toggle (multi-select), s skip, c custom, e escalate, arrows move, Enter submit
+    - POST { dispositions, escalated } to /submit on Enter
+  Payload is injected server-side by replacing the sentinel on the PAYLOAD line below.
+-->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>shape-board</title>
+<style>
+  :root {
+    --bg:#14161a; --panel:#1c1f26; --edge:#2b303b; --ink:#e6e9ef; --dim:#8a92a3;
+    --focus:#e2b341; --pick:#6ee7a8; --skip:#7f8794; --custom:#8ab4ff; --esc:#f08fb0;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--bg); color:var(--ink); }
+  .wrap { display:grid; grid-template-columns:minmax(320px,2fr) 3fr; height:100vh; }
+  .doc, .cards { overflow-y:auto; padding:20px 22px; }
+  .doc { border-right:1px solid var(--edge); background:#111318; white-space:pre-wrap; color:var(--dim); }
+  .doc h2 { color:var(--ink); font-size:13px; letter-spacing:.08em; text-transform:uppercase; margin:0 0 12px; }
+  .card { border:1px solid var(--edge); border-radius:8px; padding:14px 16px; margin:0 0 14px; background:var(--panel); }
+  .card.focus { border-color:var(--focus); box-shadow:0 0 0 1px var(--focus); }
+  .card .anchor { font-size:11px; color:var(--dim); letter-spacing:.05em; margin-bottom:6px; }
+  .card .q { font-weight:600; margin-bottom:10px; }
+  .card .q .qnum { color:var(--focus); font-weight:700; margin-right:4px; }
+  .choice { display:flex; gap:10px; padding:5px 8px; border-radius:5px; margin:3px 0; }
+  .choice .n { color:var(--focus); font-weight:700; min-width:1.2em; }
+  .choice .body { flex:1; }
+  .choice .cons { color:var(--dim); font-size:12px; }
+  .choice.sel { background:#232833; }
+  .choice.sel .n { color:var(--pick); }
+  .state { margin-top:8px; font-size:12px; min-height:1.2em; }
+  .state.pick { color:var(--pick); }
+  .state.skip { color:var(--skip); }
+  .state.custom { color:var(--custom); }
+  .state.esc { color:var(--esc); }
+  footer { position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:space-between;
+    padding:8px 16px; background:#0f1116; border-top:1px solid var(--edge); font-size:12px; color:var(--dim); }
+  footer b { color:var(--ink); }
+  kbd { background:#262b34; border:1px solid var(--edge); border-radius:4px; padding:1px 5px; color:var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="doc" id="doc"></div>
+  <div class="cards" id="cards"></div>
+</div>
+<footer>
+  <div><kbd>1-5</kbd> toggle (multi) · <kbd>s</kbd> skip · <kbd>c</kbd> custom · <kbd>e</kbd> escalate · <kbd>↑↓</kbd> move · <kbd>⏎</kbd> submit</div>
+  <div id="count"></div>
+</footer>
+<script>
+const PAYLOAD = /*__SHAPE_BOARD_PAYLOAD__*/ null;
+const batch = PAYLOAD.batch;
+const state = batch.map(() => ({ picks:[], skip:false, custom:null, escalated:false }));
+let focus = 0;
+
+document.getElementById('doc').innerHTML =
+  '<h2>Shape doc</h2>' + escapeHtml(PAYLOAD.docText || '(empty)');
+
+function escapeHtml(s){ return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+function isResolved(i){ const s = state[i]; return s.picks.length>0 || s.skip || s.custom!=null || s.escalated; }
+
+function render(){
+  const root = document.getElementById('cards');
+  root.innerHTML = '';
+  batch.forEach((q, i) => {
+    const s = state[i];
+    const card = document.createElement('div');
+    card.className = 'card' + (i===focus?' focus':'');
+    let h = '';
+    if (q.anchor != null) h += '<div class="anchor">⚓ '+escapeHtml(q.anchor)+'</div>';
+    h += '<div class="q"><span class="qnum">Q'+(i+1)+'</span> '+escapeHtml(q.q)+'</div>';
+    q.choices.forEach((c, ci) => {
+      const sel = s.picks.includes(ci) ? ' sel' : '';
+      h += '<div class="choice'+sel+'"><span class="n">'+(ci+1)+'</span>'
+        + '<span class="body">'+escapeHtml(c.label)
+        + (c.what_changes?'<div class="cons">'+escapeHtml(c.what_changes)+'</div>':'')
+        + '</span></div>';
+    });
+    h += '<div class="state '+stateClass(s)+'">'+stateLabel(s)+'</div>';
+    card.innerHTML = h;
+    root.appendChild(card);
+  });
+  const done = state.filter((_,i)=>isResolved(i)).length;
+  document.getElementById('count').innerHTML =
+    '<b>'+done+'</b> / '+batch.length+' resolved';
+  const f = root.children[focus];
+  if (f) f.scrollIntoView({ block:'nearest' });
+}
+
+function stateClass(s){
+  if (s.escalated) return 'esc';
+  if (s.custom!=null) return 'custom'; if (s.skip) return 'skip';
+  if (s.picks.length) return 'pick'; return '';
+}
+function stateLabel(s){
+  if (s.escalated) return '▸ escalated to Workshop';
+  if (s.custom!=null) return '✎ custom: '+escapeHtml(s.custom);
+  if (s.skip) return '⤫ skipped';
+  if (s.picks.length) return '✓ picked '+[...s.picks].sort((a,b)=>a-b).map(i=>i+1).join(', ');
+  return '';
+}
+
+// s/c/e are exclusive — they wipe everything; a pick only wipes the non-pick states (picks accumulate)
+function clearAll(s){ s.picks=[]; s.skip=false; s.custom=null; s.escalated=false; }
+function clearNonPick(s){ s.skip=false; s.custom=null; s.escalated=false; }
+
+document.addEventListener('keydown', (e) => {
+  const k = e.key;
+  if (k==='ArrowDown'){ focus=Math.min(batch.length-1,focus+1); render(); e.preventDefault(); return; }
+  if (k==='ArrowUp'){ focus=Math.max(0,focus-1); render(); e.preventDefault(); return; }
+  if (k==='Enter'){ submit(); e.preventDefault(); return; }
+
+  const s = state[focus];
+
+  if (k>='1' && k<='5'){
+    const ci = Number(k)-1;
+    if (ci < batch[focus].choices.length){
+      clearNonPick(s);
+      const at = s.picks.indexOf(ci);
+      if (at>=0){ s.picks.splice(at,1); }   // toggle off
+      else { s.picks.push(ci); }            // toggle on
+      render();
+    }
+    return;
+  }
+  if (k==='s'){ clearAll(s); s.skip=true; render(); return; }
+  if (k==='e'){ clearAll(s); s.escalated=true; render(); return; }
+  if (k==='c'){
+    const txt = window.prompt('Custom answer for:\n\n'+batch[focus].q, s.custom||'');
+    if (txt!=null && txt.trim()!==''){ clearAll(s); s.custom=txt.trim(); render(); }
+    return;
+  }
+});
+
+function submit(){
+  const dispositions = [], escalated = [];
+  batch.forEach((q, i) => {
+    const s = state[i];
+    if (s.escalated){ escalated.push(q.q); dispositions.push({ q:q.q, escalate:true }); return; }
+    if (s.custom!=null){ dispositions.push({ q:q.q, custom:s.custom }); return; }
+    if (s.picks.length){
+      const idx = [...s.picks].sort((a,b)=>a-b);
+      dispositions.push({ q:q.q, picks:idx.map(i=>q.choices[i].label), pick_indices:idx }); return;
+    }
+    dispositions.push({ q:q.q, skip:true }); // unresolved active cards default to skip
+  });
+  fetch('/submit', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ dispositions, escalated }) })
+    .then(() => { document.body.innerHTML =
+      '<div style="padding:40px;font:16px ui-monospace">Submitted — you can close this tab.</div>'; });
+}
+
+render();
+</script>
+</body>
+</html>
