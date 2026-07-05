@@ -58,10 +58,64 @@ Land explore-latent's N paths as one sibling node-group on the EXISTING Workshop
 
 ## seen-paths (memory)
 
-- A conventional (new board, ≥3-gated, AskUserQuestion fallback, manual escalate)
-- B greedy (throwaway columns proof, stdout, stop)
-- C contrarian (no board; narrowing is downstream; only the fork → canvas)
-- D bricoleur (canvas-as-board via printOutline; escalation dissolves)
+- A conventional (new board, ≥3-gated, AskUserQuestion fallback, manual escalate) — SURVIVES
+- B greedy (throwaway columns proof, stdout, stop) — STRUCK (invalidated 2026-07-04; the throwaway proof was already run — this board WAS the greedy poke — so the route is spent, not a destination)
+- C contrarian (no board; narrowing is downstream; only the fork → canvas) — SURVIVES
+- D bricoleur (canvas-as-board via printOutline; escalation dissolves) — SURVIVES
+
+## Narrowing (architect disposition via the path-board, 2026-07-04)
+
+Struck: B. Survivors: A, C, D. No milestone strikes, no escalations, no custom notes.
+Effect on F1: NOT closed — sharpened. B's removal retires the spent throwaway; the survivors
+still split on F1 → A/D (a disposition surface belongs IN explore-latent) vs C (it belongs
+DOWNSTREAM in flight-trajectory, Law 1). That A/D-vs-C fork is the next cut.
+
+## F1 RESOLVED — Workshop adjudication (2026-07-04, real model, the deepest dogfood)
+
+Escalated the A/D-vs-C crux to the Workshop's `adjudicate` verb (the escalate path we designed,
+run for real). Verdict:
+
+- SHORT: "Disposition-at-aggregation IS narrowing; the crux is whether explore-latent owns the
+  first narrowing gate or cedes it entirely to flight-trajectory."
+- CRUX: both sides accept "machine offers, human disposes"; they diverge on whether disposing at
+  the N-path aggregation moment is widening (A/D) or narrowing-by-definition regardless of timing (C).
+- RECONCILIATION: C holds when the N-menu is explore-latent's terminal output and flight-trajectory
+  gate-0 is the first narrowing gate. A/D holds ONLY IF the disposition surface is ORIENTATION-ONLY
+  (spatial reading, not elimination). The instant it "strikes losers," A/D's own language concedes
+  the act is narrowing and C's rule applies.
+
+RESOLUTION — F1 splits by GESTURE, not by location:
+- ORIENTATION (read N paths spatially, steer attention, customize/annotate) → LEGAL inside explore-latent
+- ELIMINATION (strike losers, kill paths, pick direction) → belongs DOWNSTREAM at flight-trajectory gate-0
+
+CONSEQUENCE for the built path-board: as built it STRIKES LOSERS (space/x) → it is a flight-trajectory
+gate-0 surface, NOT an explore-latent surface. The architect's strike of B was, by this verdict, a
+narrowing act — correctly a gate-0 gesture. The path-board is really TWO surfaces: an orientation board
+(upstream, explore-latent) and an elimination board (downstream, flight-trajectory). Same engine
+(serve.mjs + columns render), different gesture-set + different home skill.
+
+New frontier (supersedes F1): where does the path-board LIVE — flight-trajectory (it eliminates)? And is
+there a SEPARATE orientation-only board for explore-latent's aggregate step? F2/F3/F4 re-open under this
+split.
+
+## F1 RE-RESOLVED — architect overrides the adjudication (Intent test, 2026-07-04)
+
+The architect applied explore-latent's own INTENT TEST to the adjudication: the verdict trusted the
+LETTER ("strike-losers = narrowing = downstream") over the PURPOSE. Correction: the wall deferred to
+flight-trajectory is BUILDING (committing real code to a chosen path), NOT disposing of candidate paths.
+A human striking dead routes and steering attention with terrain knowledge is EXPLORATION editing its
+own map — legitimate at explore-latent time, not narrowing smuggled early.
+
+CORRECTED RESOLUTION:
+- The path-board (BOTH gestures — orientation AND elimination/strike) is LEGAL inside explore-latent.
+  Striking losers with territory knowledge is map-refinement, not premature narrowing.
+- The line that waits for flight is CODE-BUILDING the surviving path, not disposing of the map.
+- Supersedes the Workshop adjudication's gesture-split. The adjudication was a well-argued letter-bound
+  critique; the architect (map authority) corrected it to intent. (This is exactly the failure mode
+  explore-latent's Intent test exists to catch — logged as a live example.)
+
+STANDING CONSTRAINT: no BUILD until flight-trajectory. The board + explore stay as map artifacts;
+nothing new gets built now.
 
 ## log
 
