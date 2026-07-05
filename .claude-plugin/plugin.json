@@ -1,0 +1,6 @@
+{
+  "name": "thought-wright",
+  "description": "Serve a keyboard-driven data board that lets a human dispose of LLM output outside the console — Q&A boards and side-by-side path-boards. Bundles the shape-board skill and its board server.",
+  "version": "0.1.0",
+  "author": { "name": "eighteyes" }
+}
