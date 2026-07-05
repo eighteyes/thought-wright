@@ -23,6 +23,9 @@
   .doc, .cards { overflow-y:auto; padding:20px 22px; }
   .doc { border-right:1px solid var(--edge); background:#111318; white-space:pre-wrap; color:var(--dim); }
   .doc h2 { color:var(--ink); font-size:13px; letter-spacing:.08em; text-transform:uppercase; margin:0 0 12px; }
+  .doc .atarget { border-radius:3px; padding:0 2px; color:var(--ink); }
+  .doc .atarget.flash { animation: aflash 0.9s ease-out; }
+  @keyframes aflash { from { background:var(--focus); color:#14161a; } to { background:transparent; color:var(--ink); } }
   .card { border:1px solid var(--edge); border-radius:8px; padding:14px 16px; margin:0 0 14px; background:var(--panel); }
   .card.focus { border-color:var(--focus); box-shadow:0 0 0 1px var(--focus); }
   .card .anchor { font-size:11px; color:var(--dim); letter-spacing:.05em; margin-bottom:6px; }
@@ -60,10 +63,37 @@ const batch = PAYLOAD.batch;
 const state = batch.map(() => ({ picks:[], skip:false, custom:null, escalated:false }));
 let focus = 0;
 
-document.getElementById('doc').innerHTML =
-  '<h2>Shape doc</h2>' + escapeHtml(PAYLOAD.docText || '(empty)');
+document.getElementById('doc').innerHTML = buildDoc();
 
 function escapeHtml(s){ return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+function slug(s){ return String(s).replace(/[^a-z0-9]+/gi,'-').toLowerCase(); }
+
+// seed α (anchor-scroll): make the doc pane addressable — wrap the first occurrence of each
+// item's anchor text in a scrollable target span, so focusing an item can steer the pane.
+function buildDoc(){
+  let html = escapeHtml(PAYLOAD.docText || '(empty)');
+  const seen = new Set();
+  batch.forEach(q => {
+    if (q.anchor == null || seen.has(q.anchor)) return;
+    seen.add(q.anchor);
+    const needle = escapeHtml(q.anchor);
+    const at = html.indexOf(needle);
+    if (at < 0) return;   // anchor text not present in the doc — no target, graceful no-op
+    html = html.slice(0, at) + '<span class="atarget" id="anch-'+slug(q.anchor)+'">'
+         + needle + '</span>' + html.slice(at + needle.length);
+  });
+  return '<h2>Shape doc</h2>' + html;
+}
+
+// focus an item -> its context section scrolls into view and flashes (context-follow)
+function anchorScroll(i){
+  const a = batch[i] && batch[i].anchor;
+  if (a == null) return;
+  const el = document.getElementById('anch-'+slug(a));
+  if (!el) return;
+  el.scrollIntoView({ block:'center', behavior:'smooth' });
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+}
 
 function isResolved(i){ const s = state[i]; return s.picks.length>0 || s.skip || s.custom!=null || s.escalated; }
 
@@ -93,6 +123,7 @@ function render(){
     '<b>'+done+'</b> / '+batch.length+' resolved';
   const f = root.children[focus];
   if (f) f.scrollIntoView({ block:'nearest' });
+  anchorScroll(focus);   // seed α — the doc pane follows the focused item
 }
 
 function stateClass(s){
