@@ -10,13 +10,18 @@ batch of items in spatial context beside the source, and the human drives it
 entirely by keyboard. The calling loop owns convergence; this skill owns **one
 round** — present, collect, return.
 
-**One engine (`serve.mjs`), two boards.** `serve.mjs` is payload+render-agnostic:
+**One engine (`serve.mjs`), three board patterns.** `serve.mjs` is payload+render-agnostic:
 it injects the payload into a template, serves it, blocks on one POST, echoes the
 result to stdout. `WK_BOARD_TEMPLATE` selects the template:
 - `board.html` (default) — **Q&A board**: multiple-choice cards over a doc.
 - `path-board.html` — **path-board**: N candidate paths/plans/options as side-by-side
   columns; strike losers (whole path or per-milestone), customize, escalate. Use when
   comparing ≥3 whole routes the human narrows by ELIMINATION, not selection.
+- `matrix-board.html` — **comparison matrix**: options (rows) × criteria (columns) grid,
+  2D cell navigation. Strike an option (row), drop a criterion (column), flag a dealbreaker
+  cell, note a cell, elevate an option. Use for compare-across decisions over a shared
+  criteria set. Payload: `{docText:"", head:{title,frontier,criteria:[...]}, batch:[{label, cells:[...]}]}`
+  (batch = option-rows; criteria in head). Returns `{dispositions:[{option,struck,struck_cells,notes,escalate}], dropped_criteria, invalidated, escalated}`.
 
 ## Q&A board — contract
 
