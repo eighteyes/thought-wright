@@ -22,6 +22,15 @@ result to stdout. `WK_BOARD_TEMPLATE` selects the template:
   cell, note a cell, elevate an option. Use for compare-across decisions over a shared
   criteria set. Payload: `{docText:"", head:{title,frontier,criteria:[...]}, batch:[{label, cells:[...]}]}`
   (batch = option-rows; criteria in head). Returns `{dispositions:[{option,struck,struck_cells,notes,escalate}], dropped_criteria, invalidated, escalated}`.
+- `exec-board.html` — **command-approval HITL**: captured commands/code blocks; approve (a) the
+  ones to run, reject (x), note, escalate. Default PENDING — nothing runs from the page; the AGENT
+  executes only `approved[]` out-of-band (offer≠commit). Payload: `{docText:"", head:{title,frontier}, batch:[{cmd, lang?, note?, danger?}]}`. Returns `{dispositions, approved, rejected, escalated}`.
+- `quad-board.html` — **2×2 quadrant**: place items into four quadrants across two axes (1-4 assign,
+  0 unplace). Positioning is the gesture. Payload: `{docText:"", head:{title,frontier,axes:{x,y},quadrants?:[4]}, batch:[{label,note?}]}`. Returns `{dispositions:[{label,quadrant,note}], by_quadrant, escalated}`.
+- `venn-board.html` — **Venn (2 sets)**: assign each item to a region — A-only (a), B-only (b),
+  both (i), neither (n). Payload: `{docText:"", head:{title,frontier,sets:{a,b}}, batch:[{label,note?}]}`. Returns `{dispositions:[{label,region,note}], by_region, escalated}`.
+- `transcript-board.html` — **transcript review**: display turns (role+text); mark (space/m) the
+  keepers, note, escalate. Review-and-extract, not editing. Payload: `{docText:"", head:{title,frontier}, batch:[{role, text}]}`. Returns `{dispositions, marked:[{i,role,text}], escalated}`.
 
 ## Q&A board — contract
 
