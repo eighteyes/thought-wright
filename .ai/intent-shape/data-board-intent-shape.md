@@ -19,6 +19,13 @@ or a paragraph — it's the exact structured disposition, so the loop tightens. 
 the context channel, both directions: it engineers what you attend to, and it engineers what the
 model receives next. The board is disposable; the thinking it carried persists in the return.
 
+Sharper still: the boards are context-*correction* surfaces, not merely decision tools. The
+load-bearing value is the **delta** — the difference between how the model organized or categorized
+something and how you re-dispose it. That difference is context the model could not have generated
+alone; it's exactly how a human found a real gap in an external project's spec graph. So a board
+should **pre-fill the model's best-guess disposition** and make your job correction, not
+blank-filling — and the return should carry what *moved* (the delta), not only the final state.
+
 ## 2. Inviolates
 
 *(Generative test applied: "to ruin this while keeping every feature, what would you change?")*

@@ -31,6 +31,7 @@ result to stdout. `WK_BOARD_TEMPLATE` selects the template:
   both (i), neither (n). Payload: `{docText:"", head:{title,frontier,sets:{a,b}}, batch:[{label,note?}]}`. Returns `{dispositions:[{label,region,note}], by_region, escalated}`.
 - `transcript-board.html` — **transcript review**: display turns (role+text); mark (space/m) the
   keepers, note, escalate. Review-and-extract, not editing. Payload: `{docText:"", head:{title,frontier}, batch:[{role, text}]}`. Returns `{dispositions, marked:[{i,role,text}], escalated}`.
+- `know-viz.html` — **graph-board**: a dependency graph rendered as nodes-by-type in columns with SVG depends_on edges; flag nodes (m), question dependencies (q), note, escalate — dispose-to-refine external context. Payload: `{docText:'', head:{title,frontier,types:[]}, batch:[{id,type,name,description,depends_on:[]}]}`. Returns `{dispositions, flagged, questioned, escalated}`.
 
 ## Q&A board — contract
 
