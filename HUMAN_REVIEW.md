@@ -4,6 +4,78 @@ Human-run review steps (not automated). Each command is standalone.
 
 ---
 
+## shape-board — LIVE channel + generated conditional depth (tree mode)
+
+Completed: 2026-07-14 · Session: eb195056 · Branch: n/a (global skill)
+A second engine for shape-board: a persistent interview board whose depth is GENERATED AHEAD by Haiku workflows, so the human never waits. Files (all in ~/.claude/skills/shape-board): `serve-live.mjs` (persistent server: /flush, /inject, /poll, /finish), `board-live.html` (live page: `x` fires generation instantly, conditional `when` gating so tier-2 questions surface only on answer-blends, Enter=finish guarded), `workflows/depth-questions.js` (9-Haiku fan-out → two-tier blended question set), `test/live.test.mjs` (page flush/finish contract). SKILL.md documents it as seed δ (Live channel). Verified: the workflow produces tier-1 follow-ups + tier-2 questions each gated on ≥2-condition blends (`if A1 ∧ B2 → show B3`). Gotcha found + fixed: Workflow `args` arrives JSON-**stringified**, not as an object — the workflow parses it (`typeof args === 'string' ? JSON.parse(args) : args`); apply the same when reading `flush-*.json`.
+
+### Human review — live mode
+```
+node ~/.claude/skills/shape-board/test/live.test.mjs        # → ok (flush/finish contract)
+```
+Full live loop (agent-driven): serve `serve-live.mjs` in background with `WK_BOARD_CHAN=<dir>`, Monitor `<dir>/flush-*.json`, and on each flush run `workflows/depth-questions.js` with `args:{extendId,question,answer,docText}` then `curl POST /inject` the `{tier1,tier2}`. Board gates tier-2 as answer-blends are met. Monitor exits on `SERVER GONE`.
+```
+node ~/.claude/skills/shape-board/serve-live.mjs seed.json   # persistent; open the printed URL, drive, ⏎ to finish
+```
+
+---
+
+## shape-board — decision-tree depth frontier (Q&A board)
+
+Completed: 2026-07-14 · Session: eb195056-c7e4-4ae5-a61d-f3beb6353d5f · Branch: n/a (global skill, uncommitted)
+Scope: `~/.claude/skills/shape-board/board.html` + `SKILL.md`. Q&A cards can now form a tree via `id`/`parent`/`tier`. Only roots show; deeper cards are latent (prebaked, folded). Interaction is a **linear append-only queue** (not a nested outline): roots queue first; answering a branch collapses it to a receipt and auto-sets an **expand-mark**; `x` toggles that mark at any layer; **Enter** appends every marked branch's children to the END of the queue (with a `↳ parent` breadcrumb), or submits when nothing is markable (smart Enter — no double-press guard). A leaf's mark rides out as a growth request (`extended[]`). Elaborate moved `x`→`?`. Design converged from user feedback over 3 iterations: [vent eb195056: `x expand`/`d deepen` were two verbs for one concept]; [boost eb195056: the uniform expand-mark gesture — one mark, any layer, batched on Enter — is the keeper; both rules in playbook _staging/meta/workflow.md].
+
+**user-monkey pass (2026-07-14, session eb195056):** naive-user walk driving the real keydown handler found 7 gaps (report: ~/.claude/skills/shape-board/.ai/tests/user-monkey-shape-board.md; repro harnesses test/monkey.mjs + test/monkey2.mjs). Fixed 3: (1+2) submit footgun — Enter now arms before committing when open cards remain, killing the cold-board-Enter and post-expand double-tap that used to submit the round; (3) `s`/`e`/`?`/`a` now toggle off (were one-way); (5) unified the `x` hint to "expand" everywhere. Deferred with rationale: `?`-vs-help convention collision (keymap judgment call), out-of-range-number silent no-op, escalate-counts-as-"answered" (both low-severity). New unit coverage in test/tree-depth.test.mjs for the guard + toggle.
+
+### Human review — user-monkey fixes
+```
+node ~/.claude/skills/shape-board/test/tree-depth.test.mjs   # → ok
+node ~/.claude/skills/shape-board/test/monkey.mjs            # last screen: "⏎ again to submit — 3 still open" (NOT submitted)
+node ~/.claude/skills/shape-board/test/monkey2.mjs           # A) cold Enter shows board (not submitted); D2/F2) card returns to open
+```
+ Result gains `extended[]`, `expanded[]`, and a `frontier:{answered,open,latent,total}` counter. Dispositions emit for visible cards only. Flat payloads unchanged (tier-0 case). Test: `test/tree-depth.test.mjs` drives the shipped script headlessly.
+
+### Human interactive checklist
+
+Run the automated logic test (drives the real board script, no browser):
+```
+node /Users/god/.claude/skills/shape-board/test/tree-depth.test.mjs
+```
+Expect: `ok — all tree-depth assertions passed`
+
+Serve a 3-tier tree and eyeball the frontier in a browser:
+```
+printf '{"docText":"","head":{"title":"Depth demo","frontier":"3-tier"},"batch":[{"id":"r1","tier":0,"q":"Root 1?","choices":[{"label":"A"},{"label":"B"}]},{"id":"r1a","tier":1,"parent":"r1","q":"R1 child A?","choices":[{"label":"x"},{"label":"y"}]},{"id":"r1a1","tier":2,"parent":"r1a","q":"R1A leaf?","choices":[{"label":"p"},{"label":"q"}]},{"id":"r2","tier":0,"q":"Root 2?","choices":[{"label":"A"},{"label":"B"}]}]}' > /tmp/sb-tree.json
+```
+```
+node /Users/god/.claude/skills/shape-board/serve.mjs /tmp/sb-tree.json > /tmp/sb-tree.result.json
+```
+Verify by hand: only Root 1 / Root 2 show at first; footer reads `0 answered · 2 open · 2 latent`. Press `d` on Root 1 → its child appears, latent drops to 1. Press `d` again on the child → grandchild appears, latent 0. Press `d` on a leaf → `⇩ extend +1` badge (press again → +2, +3, off). Answer a card, hit Enter.
+
+Confirm the returned JSON carries the depth signal:
+```
+jq -c '{extended, expanded, frontier}' /tmp/sb-tree.result.json
+```
+Expect `extended[]` listing any leaf you deepened, `expanded[]` listing branches you unfurled, and a `frontier` count.
+
+---
+
+## shape-board — tolerate `question`/`q` payload field drift (vent fix)
+
+Completed: 2026-07-14 · Session: 3ab36f62-c84a-4ad3-837e-77f2d0b898a3 · Branch: `main` (uncommitted)
+Scope: `board.html` line ~65 — batch items are normalized at load (`q ?? question`), because the intent-shape `shape-interrogator` workflow emits `question` while the board renders `q.q`; cards previously showed choices with no question text. Also synced to the installed copy at `~/.claude/skills/shape-board/board.html`. Playbook rule filed: `pb meta skills` `[vent] [schema] [shape-board]`.
+
+### Human interactive checklist
+Serve a payload whose batch uses `question` (not `q`):
+```
+printf '{"docText":"# t","batch":[{"question":"does the fix render?","choices":[{"label":"yes","what_changes":"n/a"}],"anchor":"parti:0"}]}' > /tmp/sb-fieldfix.json
+WK_BOARD_NO_OPEN=1 /opt/homebrew/bin/node /Users/god/projects/thought-wright/skills/shape-board/serve.mjs /tmp/sb-fieldfix.json
+```
+- [ ] Open the printed URL: the card shows "Q1 does the fix render?" (question text present, not blank).
+- [ ] Submit with `1` + `⏎`; stdout dispositions carry `"q":"does the fix render?"`.
+
+---
+
 ## shape-board skill (Q&A board for the shape-interrogation loop)
 
 Completed: 2026-07-03 · Session: 30a9a706-526c-46d5-95d1-76736a1b546b · Branch: `main` (uncommitted)
@@ -780,3 +852,15 @@ curl -s -X POST http://localhost:3334/structure -H 'content-type: application/js
 - [ ] `w` does nothing when `?` is closed or while in AUGMENT (gated `helpOpen && !augMode`)
 - Files: web/option-c-operator-buffer.html (CSS `.split.swapped`, SETTINGS help row, `panesSwapped` state, `applyPanesSwap()`, keydown `w` branch, init restore)
 - Note: verified via syntax-parse + served-HTML grep; the live keypress path was not driven headlessly.
+
+## boost: headless-verify-build-loop — 2026-07-05
+
+**Pattern:** Build browser HITL interfaces as one payload-agnostic engine + thin per-interface HTML templates; verify each headless (sentinel/gesture/`node --check`) before serving live.
+**Mechanism:** the generic serve→inject→block→return engine isolates each new interface to ~150 lines (zero engine risk); headless-verify catches injection/gesture/syntax bugs before the human looks (serving live is for feel, not correctness).
+**Evidence:** shipped 8 board patterns on one unchanged engine this session; the headless step caught a first-match sentinel-injection bug on board #1.
+**Auto-created:** playbook rule at [playbook/meta/workflow.md](file:///Users/god/projects/canopy/playbook/meta/workflow.md) (rule-shaped — the rule is the reinforcement; no new skill minted).
+**Session:** 30a9a706-526c-46d5-95d1-76736a1b546b
+
+Checklist:
+- [ ] Confirm the pattern deserves persistence (drop `[unconfirmed]` on 2nd use, or delete).
+- [ ] Spot-check the playbook rule wording.

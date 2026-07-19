@@ -1,6 +1,6 @@
 {
   "name": "thought-wright",
-  "description": "Serve a keyboard-driven data board that lets a human dispose of LLM output outside the console — Q&A boards and side-by-side path-boards. Bundles the shape-board skill and its board server.",
-  "version": "0.1.0",
+  "description": "The Workshop — a keyboard-driven thinking instrument where model transforms operate on thought-as-material. Use when a problem has conflicting branches that need adjudication, a claim that needs stress-testing, an idea worth forking into framings, or messy half-formed thought that needs compressing to its load-bearing core. Use when a shape-board round returns escalated[], explained[], or asked[] items. Do NOT use for execution tasks, code generation, or questions with a clean factual answer — this is for reasoning work where the model's job is to operate on structure, not produce a deliverable. Machine offers; human disposes. Bundles the shape-board skill (keyboard-driven data boards: Q&A, path-board, matrix, delta-slopegraph, and more) wired to Workshop transforms: escalated cards route to adjudicate / fork / distill / lens / premortem; expanded cards route to elaborate; ask cards open an inquiry thread. The one door: structure(verb, inputs) → {result, results, suggest}. ~30 named transforms across proven (adj, dst, fork), transform (oppose, steelman, premortem, lens…), and inquiry (clarify, ground, test, trace, stake, follow) categories, plus named inquiry chains (elenchus, laddering, genealogy, five-whys). Web UI on localhost:3334; CLI via wk. Corpus persists as one markdown file per node.",
+  "version": "0.2.0",
   "author": { "name": "eighteyes" }
 }

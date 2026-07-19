@@ -1,6 +1,6 @@
 ---
 name: shape-board
-description: Serve a keyboard-driven data board that lets a human dispose of LLM output outside the console — a Q&A board (multiple-choice over a doc) or a path-board (N candidate paths/plans/options as side-by-side columns, strike losers). Blocks until the human submits, returns their dispositions as JSON. Use instead of AskUserQuestion whenever there are ≥3 items to compare or answer in parallel — an interrogation/convergence loop, comparing candidate plans, sorting options to make a decision. Triggers on "shape-board", "path-board", "serve the board", "board these options/paths", "compare these side by side", "interrogation board".
+description: "Serve a keyboard-driven, browser-hosted data board that lets a human dispose of a whole BATCH of LLM output at once — outside the chat console — then blocks until they hit Enter and returns their dispositions as JSON (nothing commits without that submit). One engine, several board patterns: Q&A (multiple-choice cards over a doc), path-board (N candidate plans/paths as side-by-side columns, strike losers), comparison matrix (options x criteria grid), command-approval HITL (approve/reject captured commands before the agent runs them), 2x2 quadrant, Venn, transcript-review, and dependency-graph. Use INSTEAD of AskUserQuestion whenever there are >=3 items to compare, answer, sort, or approve in parallel — interrogation/convergence loops, narrowing candidate plans, matrix decisions, batch command approval. Triggers on \"shape-board\", \"path-board\", \"serve the board\", \"board these options/paths\", \"compare these side by side\", \"matrix these\", \"approve these commands\", \"interrogation board\". Do NOT use for a single question, fewer than 3 items, or when the agent must act immediately rather than collect and return human dispositions."
 ---
 
 # shape-board — keyboard data boards for disposing of LLM output
@@ -37,7 +37,7 @@ result to stdout. `WK_BOARD_TEMPLATE` selects the template:
 
 ```
 in   { docText, batch:[ { q, choices:[ { label, what_changes } ], anchor? } ] }
-out  { dispositions:[ ... ], escalated:[q_text] }
+out  { dispositions:[ ... ], escalated:[q_text], explained:[q_text], asked:[q_text] }
 ```
 
 - `docText` — the current (in-memory) shape doc, inlined. Never a path; the loop
@@ -53,14 +53,23 @@ out  { dispositions:[ ... ], escalated:[q_text] }
 { q, custom }              free-text answer
 { q, skip:true }           skipped (also the default for untouched active cards)
 { q, escalate:true }       human hit escalate — route this q to a Workshop transform
+{ q, explain:true }        human wants agent to elaborate on this item (also in explained[])
+{ q, ask:true }            human wants an interactive Q&A thread on this item (also in asked[])
 ```
+
+`explained[]` — the `q` of every explain-requested item; caller re-enters chat with expanded context
+on each, then may offer a follow-up board with the expansion inlined.
+
+`asked[]` — the `q` of every ask-requested item; caller ends the board loop and opens an
+interactive back-and-forth in the main console, scoped to that item.
 
 Cards are **multi-select**: `1`-`5` toggle choices on/off, so a card can carry several
 picks. `picks[]` holds the chosen labels, `pick_indices[]` the 0-based indices (sorted).
 `s`/`c`/`e` are exclusive — they clear any picks.
 
-`escalated[]` — the `q` of every escalate; the caller routes each to a Workshop
-transform (fork into framings / adjudicate A vs B / lens), the board does not.
+`escalated[]` — the `q` of every escalate; the caller routes each to a **thought-wright**
+Workshop transform (fork into framings / adjudicate A vs B / lens), the board does not.
+See the `thought-wright` skill for verb selection and re-boarding protocol.
 
 ## path-board — contract
 
@@ -107,7 +116,8 @@ Q&A board:
 ```
 1-5   toggle choice N (multi-select)   s   skip
 c     custom (free-text)               e   escalate → Workshop transform
-↑ ↓   move between cards                ⏎   submit the round
+x     expand → agent elaborates item   a   ask → agent opens Q&A on item
+↑ ↓   move between cards               ⏎   submit the round
 ```
 
 path-board:
@@ -151,6 +161,29 @@ On the Q&A board, `batch[].anchor` is no longer display-only: if the anchor text
 `docText`, focusing that card scrolls the left doc pane to the matching section and flashes it.
 Author anchors as substrings of `docText` to light them up; anchors absent from the doc are a
 graceful no-op. Keyboard-driven (rides the existing `↑↓` focus), commits nothing.
+
+## Display principles (Tufte)
+
+Boards are context-CORRECTION surfaces — the value is the *delta* between the model's
+categorization and the human's. So render the model's guess densely and honestly enough
+that the wrong placement jumps out at a glance. Every new pattern honors these:
+
+- **Maximize data-ink.** Show disposition with weight/opacity, not loud chips or color-shouting.
+  Struck = dimmed/line-through, not red-screamed. Reserve the one bright accent for *focus only*.
+- **Small multiples.** Identical frames, one variable differing — the eye scans the row. (path-board
+  columns already are this; lean in.)
+- **Direct labeling, never legends.** Label on the mark, data on the page.
+- **Smallest effective difference.** State via subtle contrast; don't raise the volume past what the
+  eye needs to separate items.
+- **Micro/macro.** Support both the glance (which column is crowded) and the detail (the one flagged node).
+- **No hover / no mystery-meat.** Tufte's ban on tooltips IS the no-mouse keyboard inviolate — allies,
+  not tensions. Translate his *static-print* density to keyboard-live navigation (small multiples,
+  data-ink, sparklines survive; a raw 900-number print table does not).
+
+> **Sparklines — the sharpest single lever.** Give quantitative cells word-sized inline graphics
+> (a tiny bar/trend) instead of flat text: the matrix's `$1999`/`18h` cells become a field of small
+> marks and the outlier stands out instantly. That is Tufte density and delta-spotting in one move —
+> the highest-leverage upgrade to any board carrying numbers.
 
 ## Health
 

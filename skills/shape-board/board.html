@@ -16,6 +16,7 @@
   :root {
     --bg:#14161a; --panel:#1c1f26; --edge:#2b303b; --ink:#e6e9ef; --dim:#8a92a3;
     --focus:#e2b341; --pick:#6ee7a8; --skip:#7f8794; --custom:#8ab4ff; --esc:#f08fb0;
+    --explain:#b49bff; --ask:#5ec8e8;
   }
   * { box-sizing:border-box; }
   body { margin:0; font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace; background:var(--bg); color:var(--ink); }
@@ -42,6 +43,8 @@
   .state.skip { color:var(--skip); }
   .state.custom { color:var(--custom); }
   .state.esc { color:var(--esc); }
+  .state.explain { color:var(--explain); }
+  .state.ask { color:var(--ask); }
   footer { position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:space-between;
     padding:8px 16px; background:#0f1116; border-top:1px solid var(--edge); font-size:12px; color:var(--dim); }
   footer b { color:var(--ink); }
@@ -54,13 +57,14 @@
   <div class="cards" id="cards"></div>
 </div>
 <footer>
-  <div><kbd>1-5</kbd> toggle (multi) · <kbd>s</kbd> skip · <kbd>c</kbd> custom · <kbd>e</kbd> escalate · <kbd>↑↓</kbd> move · <kbd>⏎</kbd> submit</div>
+  <div><kbd>1-5</kbd> toggle (multi) · <kbd>s</kbd> skip · <kbd>c</kbd> custom · <kbd>e</kbd> escalate · <kbd>x</kbd> expand · <kbd>a</kbd> ask · <kbd>↑↓</kbd> move · <kbd>⏎</kbd> submit</div>
   <div id="count"></div>
 </footer>
 <script>
 const PAYLOAD = /*__SHAPE_BOARD_PAYLOAD__*/ null;
-const batch = PAYLOAD.batch;
-const state = batch.map(() => ({ picks:[], skip:false, custom:null, escalated:false }));
+// tolerate both field spellings: shape-interrogator emits `question`, this board renders `q`
+const batch = PAYLOAD.batch.map(x => (x.q == null && x.question != null) ? Object.assign({}, x, {q: x.question}) : x);
+const state = batch.map(() => ({ picks:[], skip:false, custom:null, escalated:false, explain:false, ask:false }));
 let focus = 0;
 
 document.getElementById('doc').innerHTML = buildDoc();
@@ -95,7 +99,7 @@ function anchorScroll(i){
   el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
 }
 
-function isResolved(i){ const s = state[i]; return s.picks.length>0 || s.skip || s.custom!=null || s.escalated; }
+function isResolved(i){ const s = state[i]; return s.picks.length>0 || s.skip || s.custom!=null || s.escalated || s.explain || s.ask; }
 
 function render(){
   const root = document.getElementById('cards');
@@ -128,20 +132,24 @@ function render(){
 
 function stateClass(s){
   if (s.escalated) return 'esc';
+  if (s.explain) return 'explain';
+  if (s.ask) return 'ask';
   if (s.custom!=null) return 'custom'; if (s.skip) return 'skip';
   if (s.picks.length) return 'pick'; return '';
 }
 function stateLabel(s){
   if (s.escalated) return '▸ escalated to Workshop';
+  if (s.explain) return '⬡ expand requested → agent will elaborate';
+  if (s.ask) return '⇆ ask requested → agent will open Q&A';
   if (s.custom!=null) return '✎ custom: '+escapeHtml(s.custom);
   if (s.skip) return '⤫ skipped';
   if (s.picks.length) return '✓ picked '+[...s.picks].sort((a,b)=>a-b).map(i=>i+1).join(', ');
   return '';
 }
 
-// s/c/e are exclusive — they wipe everything; a pick only wipes the non-pick states (picks accumulate)
-function clearAll(s){ s.picks=[]; s.skip=false; s.custom=null; s.escalated=false; }
-function clearNonPick(s){ s.skip=false; s.custom=null; s.escalated=false; }
+// s/c/e/x/a are exclusive — they wipe everything; a pick only wipes the non-pick states (picks accumulate)
+function clearAll(s){ s.picks=[]; s.skip=false; s.custom=null; s.escalated=false; s.explain=false; s.ask=false; }
+function clearNonPick(s){ s.skip=false; s.custom=null; s.escalated=false; s.explain=false; s.ask=false; }
 
 document.addEventListener('keydown', (e) => {
   const k = e.key;
@@ -164,6 +172,8 @@ document.addEventListener('keydown', (e) => {
   }
   if (k==='s'){ clearAll(s); s.skip=true; render(); return; }
   if (k==='e'){ clearAll(s); s.escalated=true; render(); return; }
+  if (k==='x'){ clearAll(s); s.explain=true; render(); return; }
+  if (k==='a'){ clearAll(s); s.ask=true; render(); return; }
   if (k==='c'){
     const txt = window.prompt('Custom answer for:\n\n'+batch[focus].q, s.custom||'');
     if (txt!=null && txt.trim()!==''){ clearAll(s); s.custom=txt.trim(); render(); }
@@ -172,10 +182,12 @@ document.addEventListener('keydown', (e) => {
 });
 
 function submit(){
-  const dispositions = [], escalated = [];
+  const dispositions = [], escalated = [], explained = [], asked = [];
   batch.forEach((q, i) => {
     const s = state[i];
     if (s.escalated){ escalated.push(q.q); dispositions.push({ q:q.q, escalate:true }); return; }
+    if (s.explain){ explained.push(q.q); dispositions.push({ q:q.q, explain:true }); return; }
+    if (s.ask){ asked.push(q.q); dispositions.push({ q:q.q, ask:true }); return; }
     if (s.custom!=null){ dispositions.push({ q:q.q, custom:s.custom }); return; }
     if (s.picks.length){
       const idx = [...s.picks].sort((a,b)=>a-b);
@@ -184,7 +196,7 @@ function submit(){
     dispositions.push({ q:q.q, skip:true }); // unresolved active cards default to skip
   });
   fetch('/submit', { method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ dispositions, escalated }) })
+    body: JSON.stringify({ dispositions, escalated, explained, asked }) })
     .then(() => { document.body.innerHTML =
       '<div style="padding:40px;font:16px ui-monospace">Submitted — you can close this tab.</div>'; });
 }
